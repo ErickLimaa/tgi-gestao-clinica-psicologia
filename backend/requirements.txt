@@ -1,0 +1,4 @@
+# Dependências de execução do backend (Etapa 1).
+# Instale com: pip install -r requirements.txt
+fastapi
+uvicorn

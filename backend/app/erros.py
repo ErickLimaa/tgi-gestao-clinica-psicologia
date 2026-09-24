@@ -1,0 +1,53 @@
+"""Erros de negócio do backend.
+
+Cada erro carrega o código HTTP que o cliente deve receber. O tratador
+registrado em ``app.main`` converte qualquer um deles na resposta JSON
+``{"detalhe": "..."}``.
+
+A conversão dos erros do PostgreSQL (SQLSTATE) entra na Etapa 2.
+"""
+
+from __future__ import annotations
+
+
+class ErroNegocio(Exception):
+    """Base de todos os erros previstos pelas regras do sistema."""
+
+    status_http = 400
+
+    def __init__(self, mensagem: str) -> None:
+        super().__init__(mensagem)
+        self.mensagem = mensagem
+
+
+class NaoAutenticado(ErroNegocio):
+    """Falta credencial válida (401)."""
+
+    status_http = 401
+
+
+class AcessoNegado(ErroNegocio):
+    """O usuário está autenticado, mas não pode fazer isso (403)."""
+
+    status_http = 403
+
+
+class NaoEncontrado(ErroNegocio):
+    """O registro pedido não existe (404)."""
+
+    status_http = 404
+
+
+class Conflito(ErroNegocio):
+    """Conflito com o estado atual dos dados (409).
+
+    Exemplos: horário já ocupado, registro imutável, edição simultânea.
+    """
+
+    status_http = 409
+
+
+class RegraViolada(ErroNegocio):
+    """Os dados são válidos em forma, mas ferem uma regra de negócio (422)."""
+
+    status_http = 422

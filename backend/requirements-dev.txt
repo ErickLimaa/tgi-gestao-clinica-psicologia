@@ -1,0 +1,6 @@
+# Dependências usadas apenas para desenvolver e testar.
+# Instale com: pip install -r requirements.txt -r requirements-dev.txt
+-r requirements.txt
+pytest
+httpx            # exigido pelo TestClient do FastAPI
+uvicorn[standard]  # habilita o modo --reload no desenvolvimento

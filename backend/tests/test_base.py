@@ -1,0 +1,163 @@
+"""Testes da Etapa 1: configuração, erros, rota de saúde, CORS e cópia do SQL."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.config import carregar
+from app.erros import AcessoNegado, Conflito, ErroNegocio, NaoAutenticado, NaoEncontrado, RegraViolada
+from app.main import criar_app, registrar_tratadores
+
+RAIZ = Path(__file__).resolve().parent.parent
+ARQUIVO_SQL = RAIZ / "sql" / "001_criacao_banco.sql"
+
+TABELAS_ESPERADAS = [
+    "usuario",
+    "paciente",
+    "configuracao_atendimento",
+    "horario_atendimento",
+    "integracao_google",
+    "responsavel_legal",
+    "agendamento",
+    "prontuario",
+    "prontuario_encerramento",
+    "sessao",
+    "sessao_adendo",
+    "interacao_ia",
+    "cobranca",
+    "pagamento",
+    "log_auditoria",
+]
+
+
+# --------------------------------------------------------------------------
+# 1. Rota de saúde
+# --------------------------------------------------------------------------
+
+
+def test_saude_responde_ok():
+    cliente = TestClient(criar_app())
+
+    resposta = cliente.get("/api/saude")
+
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["status"] == "ok"
+    assert corpo["ambiente"] == "desenvolvimento"
+
+
+def test_documentacao_no_ar():
+    cliente = TestClient(criar_app())
+
+    assert cliente.get("/openapi.json").status_code == 200
+
+
+# --------------------------------------------------------------------------
+# 2. Erros de negócio viram JSON com o código certo
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "erro, status",
+    [
+        (NaoAutenticado, 401),
+        (AcessoNegado, 403),
+        (NaoEncontrado, 404),
+        (Conflito, 409),
+        (RegraViolada, 422),
+        (ErroNegocio, 400),
+    ],
+)
+def test_erro_de_negocio_vira_resposta_json(erro, status):
+    app = FastAPI()
+    registrar_tratadores(app)
+
+    @app.get("/teste")
+    def rota_de_teste():
+        raise erro("mensagem de teste")
+
+    resposta = TestClient(app, raise_server_exceptions=False).get("/teste")
+
+    assert resposta.status_code == status
+    assert resposta.json() == {"detalhe": "mensagem de teste"}
+
+
+# --------------------------------------------------------------------------
+# 3. CORS
+# --------------------------------------------------------------------------
+
+
+def test_cors_libera_a_origem_configurada():
+    app = criar_app(carregar({"CORS_ORIGENS": "http://localhost:5173"}))
+    cliente = TestClient(app)
+
+    resposta = cliente.get("/api/saude", headers={"Origin": "http://localhost:5173"})
+
+    assert resposta.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_cors_nao_libera_outra_origem():
+    app = criar_app(carregar({"CORS_ORIGENS": "http://localhost:5173"}))
+    cliente = TestClient(app)
+
+    resposta = cliente.get("/api/saude", headers={"Origin": "http://site-estranho.com"})
+
+    assert "access-control-allow-origin" not in resposta.headers
+
+
+# --------------------------------------------------------------------------
+# 4. Configuração
+# --------------------------------------------------------------------------
+
+
+def test_configuracao_padrao():
+    cfg = carregar({})
+
+    assert cfg.ambiente == "desenvolvimento"
+    assert cfg.fuso_horario == "America/Sao_Paulo"
+    assert cfg.cors_origens == ("http://localhost:5173",)
+    assert cfg.em_desenvolvimento is True
+    assert str(cfg.fuso) == "America/Sao_Paulo"
+
+
+def test_configuracao_le_varias_origens():
+    cfg = carregar({"CORS_ORIGENS": "http://localhost:5173, https://clinica.exemplo.com "})
+
+    assert cfg.cors_origens == ("http://localhost:5173", "https://clinica.exemplo.com")
+
+
+def test_configuracao_recusa_fuso_invalido():
+    with pytest.raises(ValueError, match="FUSO_HORARIO"):
+        carregar({"FUSO_HORARIO": "Marte/Olympus"})
+
+
+def test_configuracao_recusa_ambiente_invalido():
+    with pytest.raises(ValueError, match="AMBIENTE"):
+        carregar({"AMBIENTE": "homologacao"})
+
+
+def test_configuracao_aceita_producao():
+    cfg = carregar({"AMBIENTE": "producao"})
+
+    assert cfg.em_desenvolvimento is False
+
+
+# --------------------------------------------------------------------------
+# 5. Cópia do script do banco
+# --------------------------------------------------------------------------
+
+
+def test_script_do_banco_esta_no_repositorio():
+    assert ARQUIVO_SQL.is_file(), "O script 001_criacao_banco.sql precisa estar em backend/sql/."
+
+    conteudo = ARQUIVO_SQL.read_text(encoding="utf-8")
+
+    assert conteudo.rstrip().endswith("COMMIT;")
+    for tabela in TABELAS_ESPERADAS:
+        assert f"CREATE TABLE {tabela} (" in conteudo, f"Tabela ausente no script: {tabela}"
+    assert conteudo.count("CREATE TABLE ") == 15
+    assert "CREATE EXTENSION IF NOT EXISTS btree_gist;" in conteudo
