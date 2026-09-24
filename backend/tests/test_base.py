@@ -40,7 +40,8 @@ TABELAS_ESPERADAS = [
 
 
 def test_saude_responde_ok():
-    cliente = TestClient(criar_app())
+    # Configuração sem banco: esta rota não deve depender do PostgreSQL para dizer que a API subiu.
+    cliente = TestClient(criar_app(carregar({})))
 
     resposta = cliente.get("/api/saude")
 
@@ -48,10 +49,11 @@ def test_saude_responde_ok():
     corpo = resposta.json()
     assert corpo["status"] == "ok"
     assert corpo["ambiente"] == "desenvolvimento"
+    assert corpo["banco"] == "nao_configurado"
 
 
 def test_documentacao_no_ar():
-    cliente = TestClient(criar_app())
+    cliente = TestClient(criar_app(carregar({})))
 
     assert cliente.get("/openapi.json").status_code == 200
 
@@ -117,6 +119,7 @@ def test_cors_nao_libera_outra_origem():
 def test_configuracao_padrao():
     cfg = carregar({})
 
+    assert cfg.tem_banco is False
     assert cfg.ambiente == "desenvolvimento"
     assert cfg.fuso_horario == "America/Sao_Paulo"
     assert cfg.cors_origens == ("http://localhost:5173",)
@@ -141,9 +144,15 @@ def test_configuracao_recusa_ambiente_invalido():
 
 
 def test_configuracao_aceita_producao():
-    cfg = carregar({"AMBIENTE": "producao"})
+    cfg = carregar({"AMBIENTE": "producao", "DATABASE_URL": "postgresql://exemplo/banco"})
 
     assert cfg.em_desenvolvimento is False
+    assert cfg.tem_banco is True
+
+
+def test_producao_exige_banco_configurado():
+    with pytest.raises(ValueError, match="DATABASE_URL"):
+        carregar({"AMBIENTE": "producao"})
 
 
 # --------------------------------------------------------------------------

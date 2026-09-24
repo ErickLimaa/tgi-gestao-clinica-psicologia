@@ -1,13 +1,15 @@
 """Configuração do backend, lida de variáveis de ambiente.
 
 Nenhuma biblioteca externa é usada aqui: apenas a biblioteca padrão do Python.
-A leitura de arquivo .env será decidida na Etapa 2, junto com o banco.
+Se existir um arquivo .env na pasta do backend, ele é lido na inicialização,
+sem sobrescrever variáveis que já estejam definidas no sistema.
 """
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 AMBIENTES_VALIDOS = ("desenvolvimento", "producao")
@@ -16,7 +18,30 @@ PADROES = {
     "AMBIENTE": "desenvolvimento",
     "FUSO_HORARIO": "America/Sao_Paulo",
     "CORS_ORIGENS": "http://localhost:5173",
+    "DATABASE_URL": "",
+    "DB_SCHEMA": "",
 }
+
+ARQUIVO_ENV = Path(__file__).resolve().parent.parent / ".env"
+
+
+def carregar_env(caminho: Path = ARQUIVO_ENV) -> None:
+    """Lê um arquivo .env simples, no formato CHAVE=valor.
+
+    Linhas em branco e começadas com # são ignoradas. Variáveis já definidas
+    no ambiente têm prioridade, então o .env nunca sobrescreve o sistema.
+    """
+    if not caminho.is_file():
+        return
+    for linha in caminho.read_text(encoding="utf-8").splitlines():
+        linha = linha.strip()
+        if not linha or linha.startswith("#") or "=" not in linha:
+            continue
+        chave, valor = linha.split("=", 1)
+        chave = chave.strip()
+        valor = valor.strip().strip('"').strip("'")
+        if chave and chave not in os.environ:
+            os.environ[chave] = valor
 
 
 @dataclass(frozen=True)
@@ -26,6 +51,8 @@ class Config:
     ambiente: str
     fuso_horario: str
     cors_origens: tuple[str, ...]
+    database_url: str
+    db_schema: str
 
     @property
     def em_desenvolvimento(self) -> bool:
@@ -35,6 +62,10 @@ class Config:
     def fuso(self) -> ZoneInfo:
         """Fuso horário da clínica, usado nos cálculos de agenda."""
         return ZoneInfo(self.fuso_horario)
+
+    @property
+    def tem_banco(self) -> bool:
+        return bool(self.database_url)
 
 
 def _texto(variaveis: dict[str, str], nome: str) -> str:
@@ -46,9 +77,11 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
     """Lê e valida a configuração.
 
     Recebe um dicionário de variáveis para facilitar os testes. Sem argumento,
-    usa as variáveis de ambiente do processo.
+    usa as variáveis de ambiente do processo, depois de ler o .env.
     """
-    variaveis = dict(os.environ) if variaveis is None else variaveis
+    if variaveis is None:
+        carregar_env()
+        variaveis = dict(os.environ)
 
     ambiente = _texto(variaveis, "AMBIENTE")
     if ambiente not in AMBIENTES_VALIDOS:
@@ -68,7 +101,25 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
     if not origens:
         raise ValueError("CORS_ORIGENS não pode ficar vazio.")
 
-    return Config(ambiente=ambiente, fuso_horario=fuso_horario, cors_origens=origens)
+    database_url = _texto(variaveis, "DATABASE_URL")
+    if database_url and not database_url.startswith(("postgresql://", "postgres://")):
+        raise ValueError(
+            "DATABASE_URL inválida: precisa começar com postgresql:// ou postgres://."
+        )
+    if ambiente == "producao" and not database_url:
+        raise ValueError("DATABASE_URL é obrigatória quando AMBIENTE=producao.")
+
+    db_schema = _texto(variaveis, "DB_SCHEMA")
+    if db_schema and not db_schema.replace("_", "").isalnum():
+        raise ValueError(f"DB_SCHEMA inválido: {db_schema!r}. Use letras, números e underline.")
+
+    return Config(
+        ambiente=ambiente,
+        fuso_horario=fuso_horario,
+        cors_origens=origens,
+        database_url=database_url,
+        db_schema=db_schema,
+    )
 
 
 config = carregar()

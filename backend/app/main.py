@@ -1,6 +1,7 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 1: estrutura base, sem banco e sem regras de negócio.
+Etapa 2: conexão com o banco, transação, tradução dos erros do PostgreSQL
+e gravação da auditoria.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -11,11 +12,12 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import db
 from app.config import Config, config
 from app.erros import ErroNegocio
 
 TITULO = "Sistema de Gestão para Clínicas de Psicologia"
-VERSAO = "0.1.0"
+VERSAO = "0.2.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -44,12 +46,21 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     registrar_tratadores(app)
 
     @app.get("/api/saude", tags=["infraestrutura"])
-    def saude() -> dict[str, str]:
-        """Checagem simples de que a API está no ar.
+    def saude():
+        """Checa se a API está no ar e se o banco responde."""
+        corpo = {"status": "ok", "ambiente": cfg.ambiente, "versao": VERSAO}
 
-        Na Etapa 2 esta rota passa a checar também a conexão com o banco.
-        """
-        return {"status": "ok", "ambiente": cfg.ambiente, "versao": VERSAO}
+        if not cfg.tem_banco:
+            corpo["banco"] = "nao_configurado"
+            return corpo
+
+        if db.banco_disponivel():
+            corpo["banco"] = "ok"
+            return corpo
+
+        corpo["status"] = "degradado"
+        corpo["banco"] = "indisponivel"
+        return JSONResponse(status_code=503, content=corpo)
 
     return app
 

@@ -1,0 +1,437 @@
+# Plano de implementação do backend
+
+Sistema de Gestão para Clínicas de Psicologia (TGI) · Versão 1 · 16/09/2026
+
+**Fontes conferidas:**
+- `001_criacao_banco.sql` — mesma versão de 14/09;
+- `der_completo.png` — mesma versão de 14/09;
+- `claude/ANALISE_BACKEND.md` (v2);
+- requisitos da mensagem "Implementação do backend", seções 1 a 24;
+- roteiro do TGI 2026-2, que exige a seção "Testes e Resultados" no artigo final.
+
+**O SQL e o DER não foram alterados.** Até aqui, nada exige mudar o banco.
+
+Todo o documento usa quatro marcações:
+
+| Marcação | Significado |
+|---|---|
+| **[REQUISITO]** | Já definido por você |
+| **[SUGESTÃO]** | Proposta minha |
+| **[DECISÃO NECESSÁRIA]** | Precisa da sua aprovação |
+| **[IMPLEMENTAÇÃO]** | Pode ser feito sem nova decisão |
+
+---
+
+## 0. Decisões aprovadas (16/09/2026)
+
+**Tecnologia e ambiente**
+
+| Item | Decisão |
+|---|---|
+| D1 | `psycopg` 3 com SQL explícito, sem ORM |
+| D2 | JWT no cabeçalho `Authorization: Bearer`, validade de 60 min, sem *refresh token* |
+| D3 | **Síncrono**: rotas `def`, conexão síncrona do `psycopg` e cliente síncrono do `httpx`. A menção a "assíncrono" no artigo descreve um recurso do FastAPI, não uma exigência do sistema, então o artigo não precisa mudar. |
+| D4 | **Python 3.13** (era 3.12; mudado em 24/09, é a versão instalada e os testes da Etapa 1 passaram nela) |
+| Bibliotecas aprovadas | B1 `uvicorn`, B2 `psycopg`, B5 `argon2-cffi`, B9 `cryptography`, B10 `pytest`, B11 `httpx` |
+| Bibliotecas aprovadas depois | B8 `tzdata` (24/09): sem ela o `zoneinfo` não encontra `America/Sao_Paulo` no Windows, e os testes da Etapa 1 falhavam |
+| Bibliotecas não adicionadas | B3 `psycopg-pool` e B7 `pydantic-settings` ficam fora por enquanto. Se surgir necessidade real, apresento a justificativa antes. |
+| Arquitetura | Orientada a objetos, com **serviço mais repositório** por módulo: um repositório por tabela (15) e um serviço por módulo (10), todos herdando de `RepositorioBase` e `ServicoBase` |
+| Testes com banco | **Schema temporário** no banco do alwaysdata. A conexão local fica comentada no `.env.example` |
+| Etapa 1 | Concluída em 24/09: 16 testes aprovados na máquina do Erick |
+| Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
+
+**Regras de negócio**
+
+| Item | Decisão |
+|---|---|
+| V1 | Falta ou cancelamento pelo paciente **sem cobrança** significa que o psicólogo decidiu não cobrar. A decisão é definitiva nesta versão. |
+| V2 | O psicólogo do atendimento marca `realizado`, `falta` e cancelamento pelo paciente. A secretária cria, edita, confirma e cancela pelo profissional. |
+| V3 | No pagamento, só data e forma podem ser editadas. A exclusão é controlada e registrada na auditoria. Não há estorno lógico nem crédito. |
+| V4 (ajustada) | O backend **impede marcar `realizado`** quando o prontuário do paciente está encerrado. Agendamentos futuros continuam permitidos. |
+| V5 | O prontuário não pode ser encerrado enquanto houver sessão em rascunho. |
+| V6 | O psicólogo edita a própria configuração e os próprios horários. Quem tem `acesso_administrativo` edita os de qualquer psicólogo. A secretária só lê. |
+| V7 | A secretária vê cobranças e registra pagamentos, mas não decide cobrança nem acessa dados clínicos. |
+| V8 | `agendado` e `confirmado` podem ir para `realizado`, `falta` ou `cancelado`. Esses três status são finais. |
+| V9 | O primeiro usuário é criado por comando de terminal, e a ação é registrada na auditoria. |
+| V10 | `dia_semana` segue ISO 8601 (1 = segunda). |
+| V11 | Só o psicólogo usa a IA. `resumo_sessoes` passa a `resumo_atendimentos`, e `faltas_cobraveis` passa a `faltas_no_periodo`. A IA não acessa conteúdo clínico e não decide cobrança. |
+| V12 | Recorrência semanal ou quinzenal, com data final inclusiva e **sem limite de 12 meses**. |
+| V13 | A auditoria é implementada desde o início, e cada etapa tem os próprios testes. |
+
+---
+
+## 1. Conferência: requisitos × SQL × DER × análise
+
+### 1.1 O que bate
+| Item | Situação |
+|---|---|
+| 15 tabelas e 19 FKs | Iguais no SQL, no DER e na seção 3 dos requisitos |
+| Perfis `psicologo`, `secretaria` e `administrador`, `acesso_administrativo` e `crp` | Iguais ao SQL (`ck_usuario_perfil`, `ck_usuario_crp`, `ck_usuario_administrador`) |
+| Status do agendamento | Iguais ao `ck_agendamento_status` |
+| Sessão só de atendimento realizado; sessão finalizada imutável | O banco já garante (`trg_sessao_regras`) |
+| Adendo, encerramento e auditoria só aceitam inclusão | O banco já garante (`fn_somente_insercao`) |
+| Agendamento com sessão: paciente, psicólogo e horário travados | O banco trava por trigger. A **modalidade** não está no trigger, então fica a cargo do backend (seção 8 dos requisitos). |
+| Recorrência com `grupo_recorrencia_id`, sem FK | Igual ao SQL |
+| `cobra_falta` e `cobra_cancelamento_tardio` só como preferência | Resolve C2 sem mudar o SQL (opção i da análise) |
+| Pagamento sem estorno lógico e sem crédito | Resolve P5 (rejeitar excedente) e C4 (sem mudar o SQL) |
+| `interacao_ia` sem relação com `sessao` | Igual ao SQL |
+| Sem trigger de `atualizado_em` (P12) | Igual ao SQL |
+
+### 1.2 Divergências e lacunas encontradas
+
+**V1 — Registro da decisão "não cobrar"** (seção 11 × R2 da análise)
+
+[REQUISITO]
+- Se o psicólogo decidir não cobrar, a cobrança não é criada.
+- O banco não recebe nenhuma estrutura nova para guardar essa decisão.
+
+[SUGESTÃO] Com o modelo atual, a decisão fica registrada **de forma implícita**:
+- A requisição que marca `falta`, ou `cancelado` com origem `paciente`, **exige** o campo `cobrar: sim/não`. A mudança de status e a eventual cobrança são gravadas na **mesma transação**, então não existe um estado "ainda não decidiu".
+- Com isso, `falta` ou cancelamento pelo paciente **sem cobrança** significa "decidiu não cobrar". O `log_auditoria` (`editar` / `agendamento`) registra quem decidiu e quando.
+- Para que essa leitura continue válida, **a decisão é definitiva**: o backend não permite criar cobrança depois para esse agendamento.
+
+Limitação: o log não diz com todas as letras "não cobrar". A decisão é deduzida da ausência de cobrança.
+
+[DECISÃO NECESSÁRIA]
+- Você aceita esse registro implícito?
+- A decisão é definitiva?
+
+---
+
+**V2 — Quem registra falta, cancelamento pelo paciente e atendimento realizado** (seção 5 × seção 11)
+
+[REQUISITO]
+- A secretária trabalha com a agenda.
+- A decisão de cobrança em falta ou cancelamento pelo paciente é do psicólogo.
+
+[SUGESTÃO] Divisão das ações de agenda:
+
+| Ação | Quem faz |
+|---|---|
+| Criar, editar, confirmar e cancelar **pelo profissional** | Secretária ou psicólogo do atendimento |
+| Marcar `realizado`, que gera cobrança | **Somente o psicólogo do atendimento** |
+| Marcar `falta` ou `cancelado` pelo **paciente**, que exige decisão de cobrança | **Somente o psicólogo do atendimento** |
+
+[DECISÃO NECESSÁRIA] Você aprova essa divisão? Ela afeta a Etapa 6.
+
+---
+
+**V3 — Alteração e exclusão de pagamento** (seção 12 × R4 da análise)
+
+[REQUISITO]
+- O pagamento é simples, sem estorno lógico, sem crédito e sem tabela nova.
+- Pagamento não pode ser "simplesmente apagado sem controle" (R4).
+
+[SUGESTÃO]
+- **Editar:** só `data_pagamento` e `forma_pagamento`, com controle otimista e auditoria `editar`.
+- **Valor errado:** o pagamento é excluído e lançado de novo.
+- **Excluir:** permitido com bloqueio na cobrança e auditoria `excluir`. Limitação: o log guarda o id, **mas não o valor apagado**. Esse é o limite do modelo atual.
+- **Cancelar cobrança:** só é permitido se a cobrança não tiver pagamentos.
+
+[DECISÃO NECESSÁRIA] Você aprova? Se não aprovar, a alternativa é não permitir editar nem excluir pagamentos nesta versão. Afeta a Etapa 8.
+
+---
+
+**V4 — "Prontuário encerrado não permite novos atendimentos clínicos"** (seção 7)
+
+[SUGESTÃO] O bloqueio vale para **criar sessão** (R10). Agendar e marcar como realizado continuam permitidos, porque não alteram o prontuário.
+
+[DECISÃO NECESSÁRIA] O bloqueio é só para a sessão, ou também para novos agendamentos? Afeta as Etapas 6 e 7.
+
+---
+
+**V5 — Encerrar prontuário com sessão em rascunho** (proposta P14 da análise)
+
+[SUGESTÃO] Recusar o encerramento enquanto houver sessão em rascunho.
+
+[DECISÃO NECESSÁRIA] Você confirma? Afeta a Etapa 7.
+
+---
+
+**V6 — Quem edita `configuracao_atendimento` e `horario_atendimento`** (seção 5: "configurações administrativas")
+
+Essas tabelas pertencem a cada psicólogo.
+
+[SUGESTÃO]
+
+| Quem | Permissão |
+|---|---|
+| Psicólogo | Edita as próprias |
+| Usuário com `acesso_administrativo` | Edita as de qualquer psicólogo |
+| Secretária | Apenas lê (precisa dos dados para agendar) |
+
+[DECISÃO NECESSÁRIA] Você aprova? Afeta a Etapa 4.
+
+---
+
+**V7 — Secretária e financeiro** (seção 5: "informações administrativas permitidas")
+
+[SUGESTÃO] A secretária vê cobranças e registra pagamentos, mas **não** decide cobrança de falta ou cancelamento (V2). O administrador sem CRP não acessa o financeiro.
+
+[DECISÃO NECESSÁRIA] Você aprova? Afeta a Etapa 8.
+
+---
+
+**V8 — Transições de status** (seção 8: "conforme as regras do projeto")
+
+[SUGESTÃO] Usar a tabela da R5 da análise:
+- `agendado` pode ir para `confirmado`, `realizado`, `falta` ou `cancelado`;
+- `confirmado` pode ir para `realizado`, `falta` ou `cancelado`;
+- `realizado`, `falta` e `cancelado` são **finais**;
+- `paciente`, `psicólogo`, horário e `modalidade` só podem ser editados em `agendado` ou `confirmado`.
+
+[DECISÃO NECESSÁRIA] Você confirma que esses três status são finais? Afeta a Etapa 6.
+
+---
+
+**V9 — Primeiro usuário do sistema**
+
+Só quem tem `acesso_administrativo` cria usuários, então alguém precisa criar o primeiro.
+
+[SUGESTÃO] Um comando de terminal, `python -m app.criar_admin`, que cria o primeiro usuário com acesso administrativo e registra a ação na auditoria. Não usa biblioteca nova.
+
+[DECISÃO NECESSÁRIA] Você aprova? Afeta a Etapa 3.
+
+---
+
+**V10 — Convenção de `dia_semana`**
+
+[SUGESTÃO] ISO 8601: 1 = segunda e 7 = domingo. É o padrão do Python (`isoweekday`) e do PostgreSQL (`ISODOW`).
+
+[IMPLEMENTAÇÃO] É uma decisão pequena e só precisa ser combinada com o frontend. **Vou usar ISO**, a menos que você prefira outra convenção.
+
+---
+
+**V11 — Funções da IA** (seção 14)
+
+[REQUISITO]
+- `resumo_sessoes` deve ser reinterpretada ou renomeada.
+- `faltas_cobraveis` não pode decidir cobrança.
+
+[SUGESTÃO]
+- `resumo_sessoes` passa a se chamar `resumo_atendimentos`: uma contagem por status lida de `agendamento`, sem tocar em `sessao`.
+- `faltas_cobraveis` passa a se chamar `faltas_no_periodo`: a quantidade de faltas e cancelamentos pelo paciente, separada entre "com cobrança" e "sem cobrança". É apenas informativa.
+- Renomear não altera o banco, porque `funcao_chamada` é texto livre.
+
+[DECISÃO NECESSÁRIA] Você aprova os nomes? Quais perfis podem usar a IA? Afeta só a Etapa 11.
+
+---
+
+**V12 — Detalhes da recorrência** (seção 9)
+
+[IMPLEMENTAÇÃO] São decisões pequenas, e sigo com a opção mais simples:
+- a primeira ocorrência é a data e hora informadas;
+- semanal repete a cada 7 dias, e quinzenal a cada 14;
+- a **data final é inclusiva**;
+- as datas são geradas no horário local de São Paulo e convertidas para `timestamptz`.
+
+[SUGESTÃO] Um teto simples para a série, por exemplo data final em no máximo 12 meses, para evitar que um erro de digitação (como 2099) gere milhares de linhas.
+
+[DECISÃO NECESSÁRIA] Você quer esse teto? Ele **não** está nos requisitos, então só entra com sua aprovação.
+
+---
+
+**V13 — Ordem das etapas** (seção 21)
+
+[SUGESTÃO] Duas mudanças, pelos motivos abaixo:
+1. **Auditoria:** a função que *grava* o log entra na Etapa 2, e a Etapa 9 fica só com a *consulta* do log. O log precisa ser gravado na mesma transação de cada ação. Se ficar para a Etapa 9, será preciso reescrever todos os serviços das Etapas 3 a 8.
+2. **Testes:** cada etapa entrega os próprios testes, e a Etapa 12 fica com a consolidação e os cenários ponta a ponta. A seção 22 pede "implementar → testar → validar" a cada etapa, e o artigo do TGI-2 exige "Testes e Resultados".
+
+[DECISÃO NECESSÁRIA] Você aprova a nova ordem?
+
+---
+
+## 2. Estrutura inicial proposta
+
+[SUGESTÃO] Organização por módulo, com nomes em português para acompanhar o banco (`usuario`, `agendamento`…) e evitar mistura de idiomas. Cada módulo tem só três arquivos, sem camadas extras.
+
+```
+backend/
+├── app/
+│   ├── main.py            # cria o app, CORS, tratadores de erro, registra rotas
+│   ├── config.py          # variáveis de ambiente (fuso, CORS, banco, chaves)
+│   ├── erros.py           # exceções de negócio → HTTP; SQLSTATE → HTTP (Etapa 2)
+│   ├── db.py              # pool de conexões e transação (Etapa 2)
+│   ├── auditoria.py       # registrar(...) na mesma transação (Etapa 2)
+│   ├── seguranca/         # senha (Argon2id), token, permissões (Etapa 3); cripto Fernet (Etapa 7)
+│   └── modulos/
+│       ├── auth/          # login                         (Etapa 3)
+│       ├── usuarios/      #                               (Etapa 3)
+│       ├── configuracao/  # configuração + horários       (Etapa 4)
+│       ├── pacientes/     # paciente + responsável legal  (Etapa 5)
+│       ├── agenda/        # agendamento + recorrência     (Etapa 6)
+│       ├── clinico/       # prontuário, sessão, adendo, encerramento (Etapa 7)
+│       ├── financeiro/    # cobrança + pagamento          (Etapa 8)
+│       ├── auditoria/     # consulta do log               (Etapa 9)
+│       ├── integracoes/   # Google Calendar               (Etapa 10)
+│       └── ia/            # assistente administrativo     (Etapa 11)
+│           # cada módulo: router.py · schemas.py · servico.py
+├── sql/001_criacao_banco.sql   # cópia exata do script do projeto
+├── tests/
+├── requirements.txt            # dependências de execução
+├── requirements-dev.txt        # dependências de teste
+├── .env.example
+└── README.md
+```
+
+**Como uma requisição percorre o backend:**
+1. `router`: valida a entrada (Pydantic) e confere a permissão.
+2. `servico`: aplica as regras, abre a transação, executa o SQL e grava a auditoria.
+3. O commit é feito.
+4. Só então ocorrem as chamadas externas (Google e IA).
+
+**Pastas vazias:** cada pasta de módulo só é criada na etapa em que é implementada, para não haver pastas vazias.
+
+**O que não vou usar e por quê:**
+
+| Item | Motivo |
+|---|---|
+| ORM | O SQL é a fonte da verdade (seção 3) |
+| Camada "repositório" separada | Se um `servico.py` crescer demais, o SQL vai para um `consultas.py` do mesmo módulo |
+| Injeção de dependência além da nativa do FastAPI | A nativa basta |
+| Fila de tarefas (Celery/Redis) | Para o Google depois do commit, basta o `BackgroundTasks`, que já vem no FastAPI |
+| Alembic | As mudanças de banco seguem em scripts SQL (`002_…`), como o RESUMO define |
+
+---
+
+## 3. Tecnologias e bibliotecas
+
+### 3.1 Já definidas no projeto
+Python, FastAPI (o Pydantic vem junto), PostgreSQL, Fernet e Argon2id, Render, Google Calendar e uma API de IA compatível com OpenAI.
+
+### 3.2 Propostas (nenhuma entra sem aprovação)
+
+| # | Biblioteca | Problema que resolve | Vantagens | Desvantagens | Complexidade | Necessidade | Etapa |
+|---|---|---|---|---|---|---|---|
+| **B1** | `uvicorn` | O FastAPI precisa de um servidor ASGI para rodar | Padrão da documentação do FastAPI e do Render | — | Nenhuma | **Necessária** | 1 |
+| **B2** | `psycopg` 3 (`psycopg[binary]`) | Conectar ao PostgreSQL | SQL explícito, igual ao script; `e.sqlstate` alimenta o mapa de erros; suporta síncrono e assíncrono; linhas como dicionário | O SQL é escrito à mão | Baixa | **Necessária** (algum driver é obrigatório) | 2 |
+| **B3** | `psycopg-pool` | Não abrir uma conexão nova a cada requisição, o que é lento no Render | Mesmos mantenedores do psycopg; cerca de 10 linhas de código | Mais uma dependência | Baixa | Opcional, recomendada | 2 |
+| **B4** | `PyJWT` | Autenticar requisições sem guardar sessão. O banco não tem tabela de sessão, e criar uma mudaria o SQL. | Padrão amplamente usado; sem estado no servidor | O token vale até expirar. Mitigação: validade curta e checagem de `usuario.ativo` a cada requisição. | Baixa | **Necessária** se D2 for JWT | 3 |
+| **B5** | `argon2-cffi` | Gerar e verificar o hash Argon2id, que já está definido | Biblioteca de referência; o padrão já é Argon2id; detecta hash que precisa ser refeito | — | Nenhuma | **Necessária** | 3 |
+| **B6** | `email-validator` | Validar e-mail pelo `EmailStr` do Pydantic | É o complemento oficial do Pydantic (`pydantic[email]`) | Mais uma dependência | Nenhuma | Opcional (a alternativa é uma checagem simples) | 3 |
+| **B7** | `pydantic-settings` | Ler e validar variáveis de ambiente, incluindo o `.env` em desenvolvimento | Mesma família do Pydantic; configuração tipada em um só lugar | Mais uma dependência | Nenhuma | Opcional (a alternativa é `os.environ` com conversão manual e sem `.env`) | 1 |
+| **B8** | `tzdata` | O `zoneinfo` (America/Sao_Paulo) **não funciona no Windows** sem essa base de fusos | Sem efeito no Linux e no Render | — | Nenhuma | **Necessária** se alguém do grupo desenvolver no Windows | 4 |
+| **B9** | `cryptography` | Fernet e MultiFernet, que já estão definidos | É onde o Fernet existe | — | Nenhuma | **Necessária** | 7 |
+| **B10** | `pytest` (dev) | Testar cada etapa e gerar evidência para "Testes e Resultados" | Padrão em Python; fixtures simples | — | Baixa | Recomendada | 1 |
+| **B11** | `httpx` (dev agora, execução depois) | O `TestClient` do FastAPI depende dele; mais tarde, chamadas ao Google e à IA | Suporta síncrono e assíncrono | — | Nenhuma | **Necessária** para os testes | 1 |
+
+**Adiadas** (serão propostas na etapa correspondente, com a mesma análise):
+- SDK do Google ou OAuth manual com `httpx` (Etapa 10);
+- SDK `openai` ou `httpx` direto (Etapa 11). **Provedor: Groq**, pelo endpoint compatível `https://api.groq.com/openai/v1`, com a retenção zero ativada. A recomendação é chamar com `httpx` direto, e a decisão final fica para a Etapa 11;
+- Docker (Etapa 13, opcional: o Render roda Python nativamente).
+
+**Não recomendadas:**
+
+| Biblioteca | Motivo |
+|---|---|
+| SQLAlchemy ORM | Duplicaria o esquema em classes Python, criando duas fontes da verdade, e esconderia o SQL que o TCC quer mostrar |
+| Alembic | Os scripts SQL numerados já cumprem esse papel |
+| `passlib` | Sem manutenção ativa |
+| `python-jose` | O PyJWT basta |
+| Celery/Redis | Complexidade desnecessária |
+
+### 3.3 Decisões de tecnologia que preciso agora
+
+**D1 — Acesso ao banco**
+
+[SUGESTÃO] `psycopg` 3 com SQL explícito, sem ORM (B2 + B3).
+- *Alternativa:* SQLAlchemy Core, que monta o SQL em Python. É menos manual, mas acrescenta uma abstração para aprender e explicar.
+
+[DECISÃO NECESSÁRIA]
+
+---
+
+**D2 — Autenticação**
+
+[SUGESTÃO] JWT no cabeçalho `Authorization: Bearer`:
+- validade curta (60 min), sem *refresh token* nesta versão;
+- a cada requisição o backend relê o usuário e recusa se `ativo = false`, então desativar um usuário tem efeito imediato;
+- o logout é o frontend descartar o token.
+- *Alternativa:* JWT em cookie HttpOnly, que protege melhor contra XSS. Porém, no Render, frontend e backend ficam em endereços separados. Se o navegador tratar os dois como sites diferentes (o que depende do domínio usado e ainda precisa ser verificado), o cookie exige `SameSite=None` e proteção contra CSRF, o que aumenta a complexidade.
+
+[DECISÃO NECESSÁRIA]
+
+---
+
+**D3 — Síncrono ou assíncrono** → **decidido: síncrono** (ver seção 0)
+
+- **Por que síncrono:** o FastAPI executa rotas `def` em um conjunto de *threads*. Isso já basta para o volume de uma clínica, inclusive enquanto aguarda a IA.
+- **O que o assíncrono exigiria:** tirar o Argon2id do fluxo principal (ele travaria o servidor a cada login), limitar manualmente as conexões sem pool e usar *fixtures* assíncronas nos testes.
+- **Artigo:** o texto cita o suporte assíncrono como característica do framework, o que continua correto.
+
+---
+
+**D4 — Versão do Python**
+
+[IMPLEMENTAÇÃO] 3.12, fixada no Render pela variável `PYTHON_VERSION`. É uma decisão pequena e reversível.
+
+---
+
+**D5 — Onde fica o código**
+
+Esta sessão **não está ligada ao seu computador**. Por isso, entrego cada etapa como um `.zip` para você colocar no repositório do grupo.
+
+[DECISÃO NECESSÁRIA]
+- Já existe um repositório (GitHub)?
+- O frontend fica no mesmo repositório?
+
+---
+
+## 4. Ambiente de validação (aviso importante)
+
+Neste ambiente de trabalho:
+- **O PostgreSQL 16 está disponível.** Posso criar um banco temporário, rodar o `001_criacao_banco.sql` real e testar contra os triggers, CHECKs e o `EXCLUDE`.
+- **O acesso ao PyPI (`pypi.org`) está bloqueado pela política de rede da organização** (resposta `403 host_not_allowed`). Não consigo instalar FastAPI, psycopg, argon2-cffi nem pytest pelo `pip`. Os pacotes do Ubuntu são antigos (FastAPI 0.101, Pydantic 1.x) e não representam o ambiente real.
+
+**Opções:**
+1. **(Recomendada)** Liberar `pypi.org` e `files.pythonhosted.org` nas configurações de rede da organização (o proprietário da organização faz isso nas configurações de administração). Assim eu rodo todos os testes aqui antes de entregar cada etapa.
+2. Eu escrevo o código e os testes, e você roda `pytest` na sua máquina e me envia o resultado. Nesse caso, eu só consigo validar aqui o SQL.
+
+[DECISÃO NECESSÁRIA] Qual opção você prefere?
+
+---
+
+## 5. Plano da Etapa 1 — Estrutura base (para aprovação)
+
+**Objetivo:** ter um backend FastAPI que sobe, responde e tem testes, **sem banco e sem regras de negócio**.
+
+**[IMPLEMENTAÇÃO] Arquivos (cerca de 12):**
+
+| Arquivo | Conteúdo |
+|---|---|
+| `app/main.py` | App FastAPI com título e versão; CORS com as origens vindas da configuração; tratador que devolve os erros de negócio como JSON `{"detalhe": "..."}`; rota `GET /api/saude` → `{"status": "ok"}` |
+| `app/config.py` | `AMBIENTE`, `CORS_ORIGENS` e `FUSO_HORARIO` (padrão `America/Sao_Paulo`). Só entram as variáveis usadas nesta etapa; banco e chaves entram nas etapas seguintes. |
+| `app/erros.py` | `ErroNegocio` (base) e as exceções `NaoAutenticado` (401), `AcessoNegado` (403), `NaoEncontrado` (404), `Conflito` (409) e `RegraViolada` (422) |
+| `app/__init__.py`, `app/modulos/__init__.py` | Pacotes vazios |
+| `sql/001_criacao_banco.sql` | Cópia byte a byte do script do projeto |
+| `requirements.txt` | `fastapi`, `uvicorn` (+ `pydantic-settings`, se B7 for aprovada) |
+| `requirements-dev.txt` | `pytest`, `httpx` |
+| `.env.example` | As variáveis desta etapa, com comentários |
+| `.gitignore` | `.env`, `__pycache__`, `.venv`, `.pytest_cache` |
+| `README.md` | Como instalar, configurar, rodar (`uvicorn app.main:app --reload`) e testar (`pytest`) |
+| `tests/test_base.py` | Testes listados abaixo |
+
+**Testes da etapa:**
+1. `GET /api/saude` responde 200 com `{"status": "ok"}`.
+2. Uma exceção de negócio vira o código HTTP correto, com o corpo `{"detalhe": ...}`.
+3. O CORS devolve o cabeçalho para uma origem permitida e não devolve para outra.
+4. A configuração usa `America/Sao_Paulo` por padrão e recusa um fuso inválido.
+5. O `sql/001_criacao_banco.sql` é idêntico ao do projeto (comparação de hash).
+
+**Validação que vou informar:** o resultado do `pytest`, o `uvicorn` subindo e a página `/docs` carregando.
+
+**Fora da Etapa 1:** banco, autenticação e qualquer módulo de negócio.
+
+**Prévia da Etapa 2 (banco e conexão):**
+- `db.py`, com pool e transação;
+- mapa SQLSTATE → HTTP;
+- `auditoria.registrar()`;
+- fixture de teste que cria um banco temporário, roda o `001` e o apaga no fim;
+- `/api/saude` passa a checar o banco.
+
+### O que preciso para começar a Etapa 1
+1. D1, D2, D3 e D5, além das bibliotecas B1, B7, B10 e B11 (as da Etapa 1).
+2. A opção do ambiente de validação (seção 4).
+3. V13 (nova ordem das etapas).
+
+V1–V9, V11 e V12 afetam etapas posteriores e podem ser respondidas depois.

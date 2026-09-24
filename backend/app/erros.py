@@ -4,7 +4,7 @@ Cada erro carrega o código HTTP que o cliente deve receber. O tratador
 registrado em ``app.main`` converte qualquer um deles na resposta JSON
 ``{"detalhe": "..."}``.
 
-A conversão dos erros do PostgreSQL (SQLSTATE) entra na Etapa 2.
+A conversão dos erros do PostgreSQL (SQLSTATE) está em ``app.erros_banco``.
 """
 
 from __future__ import annotations
@@ -51,3 +51,9 @@ class RegraViolada(ErroNegocio):
     """Os dados são válidos em forma, mas ferem uma regra de negócio (422)."""
 
     status_http = 422
+
+
+class BancoIndisponivel(ErroNegocio):
+    """Não foi possível falar com o banco de dados (503)."""
+
+    status_http = 503

@@ -712,9 +712,11 @@ BEGIN
 
     -- Restrição EXCLUDE
     SELECT count(*) INTO v_qtd
-      FROM pg_constraint
-     WHERE conname = 'ex_agendamento_sobreposicao'
-       AND contype = 'x';
+      FROM pg_constraint c
+      JOIN pg_namespace n ON n.oid = c.connamespace
+     WHERE n.nspname = current_schema()
+       AND c.conname = 'ex_agendamento_sobreposicao'
+       AND c.contype = 'x';
     IF v_qtd <> 1 THEN
         RAISE EXCEPTION 'Validação: restrição ex_agendamento_sobreposicao não encontrada.';
     END IF;

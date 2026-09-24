@@ -3,7 +3,8 @@
 API em Python com FastAPI e PostgreSQL, desenvolvida por etapas.
 As decisões de arquitetura e as regras de negócio estão em `docs/PLANO_BACKEND.md`.
 
-**Etapa atual: 1 (estrutura base).** Ainda não há banco nem regras de negócio.
+**Etapa atual: 2 (banco e conexão).** Já existem conexão, transação, tradução dos erros do
+PostgreSQL e gravação da auditoria. As regras de negócio começam na Etapa 3.
 
 ## Requisitos
 
@@ -59,6 +60,11 @@ O arquivo `.env.example` lista o que existe hoje.
 | `AMBIENTE` | `desenvolvimento` | Aceita `desenvolvimento` ou `producao` |
 | `FUSO_HORARIO` | `America/Sao_Paulo` | Fuso usado nos cálculos de agenda |
 | `CORS_ORIGENS` | `http://localhost:5173` | Endereços do frontend liberados, separados por vírgula |
+| `DATABASE_URL` | vazio | Conexão com o PostgreSQL. Obrigatória quando `AMBIENTE=producao` |
+| `DB_SCHEMA` | vazio | Schema usado pela aplicação. Vazio significa o padrão (`public`) |
+
+Copie o `.env.example` para `.env` e preencha a senha do banco. O `.env` fica fora do
+repositório, e o `.env.example` guarda só o modelo.
 
 Para mudar um valor, defina a variável antes de subir o servidor:
 
@@ -72,6 +78,14 @@ export CORS_ORIGENS="http://localhost:3000"
 
 A leitura automática de um arquivo `.env` será decidida na Etapa 2.
 
+## Banco de dados nos testes
+
+Os testes que usam banco criam um **schema temporário** no banco apontado por `DATABASE_URL`,
+rodam o `sql/001_criacao_banco.sql` dentro dele, testam contra as restrições e os triggers
+reais e apagam o schema no fim. Nada fica gravado.
+
+Sem `DATABASE_URL` configurada, esses testes são ignorados e os demais rodam normalmente.
+
 ## Estrutura
 
 ```
@@ -80,7 +94,10 @@ backend/
 │   ├── main.py        # cria o app, CORS, tratador de erros e a rota de saúde
 │   ├── config.py      # variáveis de ambiente, já validadas
 │   ├── erros.py       # erros de negócio e o código HTTP de cada um
-│   └── modulos/       # um pacote por módulo, a partir da Etapa 3
+│   ├── erros_banco.py # traduz o erro do PostgreSQL em erro de negócio
+│   ├── db.py          # conexão e transação
+│   ├── base/          # RepositorioBase e ServicoBase, herdados por todos
+│   └── modulos/       # um repositório por tabela e um serviço por módulo
 ├── sql/
 │   └── 001_criacao_banco.sql   # cópia do script oficial do banco
 ├── tests/
