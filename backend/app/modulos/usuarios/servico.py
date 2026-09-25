@@ -1,0 +1,192 @@
+"""Regras de negócio dos usuários.
+
+- Gestão de usuários exige acesso administrativo.
+- Psicólogo exige CRP, e os demais perfis não podem ter CRP.
+- Perfil administrador exige acesso administrativo.
+- Ninguém é excluído: existe desativar e reativar.
+- Ninguém desativa a si mesmo nem remove o próprio acesso administrativo,
+  para o sistema não ficar sem administrador.
+- Toda alteração usa controle otimista por atualizado_em e grava auditoria
+  na mesma transação.
+"""
+
+from __future__ import annotations
+
+from app.base.repositorio import Linha
+from app.base.servico import ServicoBase
+from app.erros import Conflito, NaoAutenticado, NaoEncontrado, RegraViolada
+from app.modulos.usuarios.repositorio import RepositorioUsuario
+from app.modulos.usuarios.schemas import UsuarioAlterar, UsuarioCriar
+from app.seguranca import senha
+
+ENTIDADE = "usuario"
+
+MENSAGEM_EDICAO_SIMULTANEA = (
+    "Este usuário foi alterado por outra pessoa enquanto você editava. "
+    "Carregue os dados de novo e repita a alteração."
+)
+
+
+class ServicoUsuario(ServicoBase):
+    def __init__(self, conexao, usuario_logado=None, ip=None, origem="interface") -> None:
+        super().__init__(conexao, usuario_logado, ip, origem)
+        self.repositorio = RepositorioUsuario(conexao)
+
+    # ------------------------------------------------------------------
+    # Próprio usuário
+    # ------------------------------------------------------------------
+
+    def obter_proprio(self) -> Linha:
+        usuario = self.exigir_autenticacao()
+        return self._buscar_ou_404(usuario.id)
+
+    def trocar_propria_senha(self, senha_atual: str, senha_nova: str) -> None:
+        usuario = self.exigir_autenticacao()
+        registro = self.repositorio.buscar_com_hash_para_atualizar(usuario.id)
+        if registro is None:
+            raise NaoEncontrado("Usuário não encontrado.")
+
+        confere, _ = senha.conferir(registro["senha_hash"], senha_atual)
+        if not confere:
+            raise NaoAutenticado("A senha atual está incorreta.")
+
+        self._gravar_senha(registro, senha_nova)
+
+    # ------------------------------------------------------------------
+    # Gestão (acesso administrativo)
+    # ------------------------------------------------------------------
+
+    def listar(self, ativo: bool | None = None, perfil: str | None = None) -> list[Linha]:
+        self.exigir_acesso_administrativo()
+        return self.repositorio.listar(ativo=ativo, perfil=perfil)
+
+    def obter(self, usuario_id: str) -> Linha:
+        self.exigir_acesso_administrativo()
+        return self._buscar_ou_404(usuario_id)
+
+    def criar(self, dados: UsuarioCriar) -> Linha:
+        self.exigir_acesso_administrativo()
+        return self._inserir(dados, acesso_administrativo=dados.acesso_administrativo)
+
+    def alterar(self, usuario_id: str, dados: UsuarioAlterar) -> Linha:
+        logado = self.exigir_acesso_administrativo()
+        atual = self._buscar_ou_404(usuario_id)
+
+        enviados = dados.model_fields_set
+        novo = {
+            campo: getattr(dados, campo) if campo in enviados else atual[campo]
+            for campo in ("nome", "email", "perfil", "crp", "acesso_administrativo")
+        }
+
+        if (
+            str(atual["id"]) == logado.id
+            and atual["acesso_administrativo"]
+            and not novo["acesso_administrativo"]
+        ):
+            raise Conflito("Você não pode remover o próprio acesso administrativo.")
+
+        self._validar_perfil(novo["perfil"], novo["crp"], novo["acesso_administrativo"])
+
+        alterado = self.repositorio.atualizar_dados(usuario_id, dados.atualizado_em, **novo)
+        if alterado is None:
+            raise Conflito(MENSAGEM_EDICAO_SIMULTANEA)
+
+        self.registrar_auditoria("editar", ENTIDADE, str(alterado["id"]))
+        return alterado
+
+    def desativar(self, usuario_id: str) -> Linha:
+        logado = self.exigir_acesso_administrativo()
+        if str(usuario_id) == logado.id:
+            raise Conflito("Você não pode desativar o próprio usuário.")
+        return self._mudar_ativo(usuario_id, ativo=False)
+
+    def reativar(self, usuario_id: str) -> Linha:
+        self.exigir_acesso_administrativo()
+        return self._mudar_ativo(usuario_id, ativo=True)
+
+    def redefinir_senha(self, usuario_id: str, senha_nova: str) -> None:
+        self.exigir_acesso_administrativo()
+        registro = self.repositorio.buscar_por_id_para_atualizar(usuario_id)
+        if registro is None:
+            raise NaoEncontrado("Usuário não encontrado.")
+        self._gravar_senha(registro, senha_nova)
+
+    # ------------------------------------------------------------------
+    # Primeiro usuário (comando de terminal, regra V9)
+    # ------------------------------------------------------------------
+
+    def criar_primeiro_administrador(self, dados: UsuarioCriar) -> Linha:
+        """Cria o primeiro usuário, sempre com acesso administrativo.
+
+        Não há usuário logado: o próprio usuário criado aparece como autor
+        na auditoria, já que não existe outro.
+        """
+        if self.repositorio.existe_administrativo():
+            raise Conflito(
+                "Já existe um usuário com acesso administrativo. Os próximos usuários "
+                "devem ser criados pelo sistema, por quem tem esse acesso."
+            )
+        return self._inserir(dados, acesso_administrativo=True, autor_e_o_criado=True)
+
+    # ------------------------------------------------------------------
+    # Apoio
+    # ------------------------------------------------------------------
+
+    def _buscar_ou_404(self, usuario_id: str) -> Linha:
+        usuario = self.repositorio.buscar_por_id(usuario_id)
+        if usuario is None:
+            raise NaoEncontrado("Usuário não encontrado.")
+        return usuario
+
+    def _inserir(
+        self, dados: UsuarioCriar, *, acesso_administrativo: bool, autor_e_o_criado: bool = False
+    ) -> Linha:
+        self._validar_perfil(dados.perfil, dados.crp, acesso_administrativo)
+        criado = self.repositorio.inserir(
+            nome=dados.nome,
+            email=dados.email,
+            senha_hash=senha.gerar_hash(dados.senha),
+            perfil=dados.perfil,
+            acesso_administrativo=acesso_administrativo,
+            crp=dados.crp,
+        )
+        criado_id = str(criado["id"])
+        self.registrar_auditoria(
+            "criar", ENTIDADE, criado_id, usuario_id=criado_id if autor_e_o_criado else None
+        )
+        return criado
+
+    def _mudar_ativo(self, usuario_id: str, *, ativo: bool) -> Linha:
+        atual = self.repositorio.buscar_por_id_para_atualizar(usuario_id)
+        if atual is None:
+            raise NaoEncontrado("Usuário não encontrado.")
+        if atual["ativo"] == ativo:
+            raise Conflito(
+                "Este usuário já está ativo." if ativo else "Este usuário já está inativo."
+            )
+
+        alterado = self.repositorio.alterar_ativo(usuario_id, atual["atualizado_em"], ativo)
+        if alterado is None:
+            raise Conflito(MENSAGEM_EDICAO_SIMULTANEA)
+
+        self.registrar_auditoria("editar", ENTIDADE, str(alterado["id"]))
+        return alterado
+
+    def _gravar_senha(self, registro: Linha, senha_nova: str) -> None:
+        """Grava o hash da senha nova no registro já bloqueado com FOR UPDATE."""
+        alterado = self.repositorio.alterar_senha(
+            str(registro["id"]), registro["atualizado_em"], senha.gerar_hash(senha_nova)
+        )
+        if alterado is None:
+            raise Conflito(MENSAGEM_EDICAO_SIMULTANEA)
+        self.registrar_auditoria("editar", ENTIDADE, str(alterado["id"]))
+
+    @staticmethod
+    def _validar_perfil(perfil: str, crp: str | None, acesso_administrativo: bool) -> None:
+        if perfil == "psicologo" and crp is None:
+            raise RegraViolada("O CRP é obrigatório para o perfil psicólogo.")
+        if perfil != "psicologo" and crp is not None:
+            raise RegraViolada("O CRP só pode ser informado para o perfil psicólogo.")
+        if perfil == "administrador" and not acesso_administrativo:
+            raise RegraViolada("O perfil administrador exige acesso administrativo.")
+

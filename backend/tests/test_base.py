@@ -144,7 +144,13 @@ def test_configuracao_recusa_ambiente_invalido():
 
 
 def test_configuracao_aceita_producao():
-    cfg = carregar({"AMBIENTE": "producao", "DATABASE_URL": "postgresql://exemplo/banco"})
+    cfg = carregar(
+        {
+            "AMBIENTE": "producao",
+            "DATABASE_URL": "postgresql://exemplo/banco",
+            "JWT_SEGREDO": "exemplo",
+        }
+    )
 
     assert cfg.em_desenvolvimento is False
     assert cfg.tem_banco is True
@@ -153,6 +159,11 @@ def test_configuracao_aceita_producao():
 def test_producao_exige_banco_configurado():
     with pytest.raises(ValueError, match="DATABASE_URL"):
         carregar({"AMBIENTE": "producao"})
+
+
+def test_producao_exige_jwt_segredo():
+    with pytest.raises(ValueError, match="JWT_SEGREDO"):
+        carregar({"AMBIENTE": "producao", "DATABASE_URL": "postgresql://exemplo/banco"})
 
 
 # --------------------------------------------------------------------------

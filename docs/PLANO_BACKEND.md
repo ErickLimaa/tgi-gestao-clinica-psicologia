@@ -58,6 +58,10 @@ Todo o documento usa quatro marcações:
 | V12 | Recorrência semanal ou quinzenal, com data final inclusiva e **sem limite de 12 meses**. |
 | V13 | A auditoria é implementada desde o início, e cada etapa tem os próprios testes. |
 
+**Pendências para a Etapa 13 (Deploy)**
+
+- Custo de conexão (medido em 25/09): cada requisição abre uma conexão nova, e abrir uma conexão com o alwaysdata levou cerca de 1,25 s a partir da máquina de desenvolvimento, com 200 ms por ida ao banco. Se a API não ficar perto do banco, reavaliar o B3 `psycopg-pool` antes do deploy.
+
 ---
 
 ## 1. Conferência: requisitos × SQL × DER × análise

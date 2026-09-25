@@ -74,6 +74,10 @@ explicando o problema que resolve e o impacto na complexidade.
 9. **Nada é apagado de verdade:** paciente e usuário são desativados, cobrança é
    cancelada com motivo.
 10. **Cada etapa entrega os próprios testes.**
+11. **Formato único de erro.** Todo erro sai como `{"detalhe": "..."}`. O erro de
+    validação (422) acrescenta a lista `erros`, para o frontend destacar o campo:
+    `{"detalhe": "primeira mensagem", "erros": [{"campo": "senha", "mensagem": "..."}]}`.
+    O tratador está em `app/main.py`, e as mensagens são escritas para o usuário.
 
 ## Regras de negócio já decididas
 
@@ -99,6 +103,12 @@ explicando o problema que resolve e o impacto na complexidade.
   administrador nunca acessam. `acesso_administrativo` não dá acesso clínico.
 - **Pagamento acima do valor da cobrança:** o banco aceita, e o backend recusa, com
   bloqueio na cobrança (`SELECT ... FOR UPDATE`).
+- **Senha:** mínimo de 10 caracteres, com pelo menos uma letra maiúscula, uma
+  minúscula, um número e um caractere especial. Validada no schema do Pydantic, com
+  mensagem dizendo o que falta.
+- **Ninguém desativa a si mesmo nem remove o próprio acesso administrativo:** 409 com
+  "Você não pode desativar o próprio usuário." ou "Você não pode remover o próprio
+  acesso administrativo.". Evita o sistema ficar sem administrador.
 
 ## Etapas
 

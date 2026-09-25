@@ -1,7 +1,6 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 2: conexão com o banco, transação, tradução dos erros do PostgreSQL
-e gravação da auditoria.
+Etapa 3: login com JWT, gestão de usuários e permissões por perfil.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -9,15 +8,18 @@ As rotas são síncronas (``def``), conforme a decisão D3.
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import db
 from app.config import Config, config
 from app.erros import ErroNegocio
+from app.modulos.auth.router import router as router_auth
+from app.modulos.usuarios.router import router as router_usuarios
 
 TITULO = "Sistema de Gestão para Clínicas de Psicologia"
-VERSAO = "0.2.0"
+VERSAO = "0.3.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -26,6 +28,51 @@ def registrar_tratadores(app: FastAPI) -> None:
     @app.exception_handler(ErroNegocio)
     async def tratar_erro_negocio(request: Request, exc: ErroNegocio) -> JSONResponse:
         return JSONResponse(status_code=exc.status_http, content={"detalhe": exc.mensagem})
+
+    @app.exception_handler(RequestValidationError)
+    async def tratar_erro_validacao(request: Request, exc: RequestValidationError) -> JSONResponse:
+        erros = [_erro_de_validacao(erro) for erro in exc.errors()]
+        detalhe = erros[0]["mensagem"] if erros else "Os dados enviados são inválidos."
+        return JSONResponse(status_code=422, content={"detalhe": detalhe, "erros": erros})
+
+
+# Mensagens em português para os erros de validação mais comuns do Pydantic.
+# Os erros levantados pelos nossos validadores (value_error) já trazem a
+# mensagem pronta.
+_MENSAGENS_VALIDACAO = {
+    "string_type": "Informe um texto.",
+    "bool_type": "Informe verdadeiro ou falso.",
+    "bool_parsing": "Informe verdadeiro ou falso.",
+    "literal_error": "Valor não permitido.",
+    "enum": "Valor não permitido.",
+    "uuid_type": "Identificador inválido.",
+    "uuid_parsing": "Identificador inválido.",
+    "datetime_type": "Informe uma data e hora válidas.",
+    "datetime_parsing": "Informe uma data e hora válidas.",
+    "datetime_from_date_parsing": "Informe uma data e hora válidas.",
+    "json_invalid": "O corpo da requisição não é um JSON válido.",
+    "model_attributes_type": "O corpo da requisição está em um formato inválido.",
+    "dict_type": "O corpo da requisição está em um formato inválido.",
+}
+
+_PREFIXO_VALUE_ERROR = "Value error, "
+
+
+def _erro_de_validacao(erro: dict) -> dict:
+    """Converte um erro do Pydantic em {"campo": ..., "mensagem": ...}."""
+    # O primeiro item do caminho diz onde o dado veio (body, query, path).
+    partes = [str(parte) for parte in erro.get("loc", ())[1:]]
+    campo = ".".join(partes) or None
+    tipo = erro.get("type", "")
+
+    if tipo == "value_error":
+        mensagem = str(erro.get("msg", "")).removeprefix(_PREFIXO_VALUE_ERROR)
+    elif tipo == "missing":
+        mensagem = f"Preencha o campo {campo}." if campo else "Faltou enviar os dados."
+    else:
+        mensagem = _MENSAGENS_VALIDACAO.get(tipo, "Valor inválido.")
+
+    return {"campo": campo, "mensagem": mensagem}
 
 
 def criar_app(cfg: Config | None = None) -> FastAPI:
@@ -44,6 +91,8 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     )
 
     registrar_tratadores(app)
+    app.include_router(router_auth)
+    app.include_router(router_usuarios)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():

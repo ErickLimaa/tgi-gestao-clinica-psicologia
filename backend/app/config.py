@@ -7,7 +7,9 @@ sem sobrescrever variáveis que já estejam definidas no sistema.
 
 from __future__ import annotations
 
+import logging
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -20,7 +22,11 @@ PADROES = {
     "CORS_ORIGENS": "http://localhost:5173",
     "DATABASE_URL": "",
     "DB_SCHEMA": "",
+    "JWT_SEGREDO": "",
+    "JWT_EXPIRACAO_MINUTOS": "60",
 }
+
+log = logging.getLogger(__name__)
 
 ARQUIVO_ENV = Path(__file__).resolve().parent.parent / ".env"
 
@@ -53,6 +59,8 @@ class Config:
     cors_origens: tuple[str, ...]
     database_url: str
     db_schema: str
+    jwt_segredo: str
+    jwt_expiracao_minutos: int
 
     @property
     def em_desenvolvimento(self) -> bool:
@@ -113,12 +121,34 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
     if db_schema and not db_schema.replace("_", "").isalnum():
         raise ValueError(f"DB_SCHEMA inválido: {db_schema!r}. Use letras, números e underline.")
 
+    jwt_segredo = _texto(variaveis, "JWT_SEGREDO")
+    if not jwt_segredo:
+        if ambiente == "producao":
+            raise ValueError("JWT_SEGREDO é obrigatório quando AMBIENTE=producao.")
+        jwt_segredo = secrets.token_urlsafe(48)
+        log.warning(
+            "JWT_SEGREDO não definido: foi gerada uma chave aleatória. "
+            "Os tokens deixam de valer a cada reinício da API."
+        )
+
+    texto_expiracao = _texto(variaveis, "JWT_EXPIRACAO_MINUTOS")
+    try:
+        jwt_expiracao_minutos = int(texto_expiracao)
+    except ValueError:
+        jwt_expiracao_minutos = 0
+    if jwt_expiracao_minutos <= 0:
+        raise ValueError(
+            f"JWT_EXPIRACAO_MINUTOS inválido: {texto_expiracao!r}. Use um número maior que zero."
+        )
+
     return Config(
         ambiente=ambiente,
         fuso_horario=fuso_horario,
         cors_origens=origens,
         database_url=database_url,
         db_schema=db_schema,
+        jwt_segredo=jwt_segredo,
+        jwt_expiracao_minutos=jwt_expiracao_minutos,
     )
 
 

@@ -4,3 +4,5 @@ fastapi
 uvicorn
 psycopg[binary]    # driver do PostgreSQL, com SQL explícito (decisão D1)
 tzdata             # base de fusos horários, necessária no Windows
+argon2-cffi        # hash de senha com Argon2id
+PyJWT              # token de acesso (JWT)
