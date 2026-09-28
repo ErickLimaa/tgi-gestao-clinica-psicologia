@@ -38,6 +38,7 @@ Todo o documento usa quatro marcações:
 | Arquitetura | Orientada a objetos, com **serviço mais repositório** por módulo: um repositório por tabela (15) e um serviço por módulo (10), todos herdando de `RepositorioBase` e `ServicoBase` |
 | Testes com banco | **Schema temporário** no banco do alwaysdata. A conexão local fica comentada no `.env.example` |
 | Etapa 1 | Concluída em 24/09: 16 testes aprovados na máquina do Erick |
+| Etapa 4 | Concluída em 28/09: módulo `configuracao` (configuração de atendimento e grade de horários), 156 testes aprovados no total. Especificação em `docs/ETAPA4.md`. Seguem em aberto: teto da duração da sessão, limite de blocos e checagem de a sessão caber no bloco (provável Etapa 6). |
 | Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
 
 **Regras de negócio**
@@ -57,6 +58,10 @@ Todo o documento usa quatro marcações:
 | V11 | Só o psicólogo usa a IA. `resumo_sessoes` passa a `resumo_atendimentos`, e `faltas_cobraveis` passa a `faltas_no_periodo`. A IA não acessa conteúdo clínico e não decide cobrança. |
 | V12 | Recorrência semanal ou quinzenal, com data final inclusiva e **sem limite de 12 meses**. |
 | V13 | A auditoria é implementada desde o início, e cada etapa tem os próprios testes. |
+| D-E4-1 | Blocos de horário do mesmo psicólogo no mesmo dia não se sobrepõem (409). Blocos encostados são aceitos (intervalo `[)`). Regra de backend: antes de gravar, bloqueia a linha do psicólogo em `usuario` e lê os blocos do dia, ambos com `FOR UPDATE`. |
+| D-E4-2 | A configuração de atendimento nasce com o psicólogo, na mesma transação (60 min, 3 h, cobra cancelamento tardio, cobra falta). Também é criada ao alterar um usuário cujo perfil final é psicólogo sem configuração, e nunca é apagada. O `PUT` cria quando não existe, sem exigir `atualizado_em`, com auditoria `criar`: é o conserto dos psicólogos anteriores à Etapa 4. |
+| D-E4-3 | Bloco de horário é excluído de verdade, com auditoria `excluir`. O `DELETE` não exige `atualizado_em`. |
+| D-E4-4 | Qualquer usuário autenticado lê configuração e grade de qualquer psicólogo. A escrita segue a V6. |
 
 **Pendências para a Etapa 13 (Deploy)**
 

@@ -8,6 +8,8 @@
   para o sistema não ficar sem administrador.
 - Toda alteração usa controle otimista por atualizado_em e grava auditoria
   na mesma transação.
+- Todo psicólogo tem configuração de atendimento (D-E4-2): ela é criada junto
+  com o usuário, ou quando alguém passa a ter esse perfil, e nunca é apagada.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 from app.base.repositorio import Linha
 from app.base.servico import ServicoBase
 from app.erros import Conflito, NaoAutenticado, NaoEncontrado, RegraViolada
+from app.modulos.configuracao.servico import ServicoConfiguracao
 from app.modulos.usuarios.repositorio import RepositorioUsuario
 from app.modulos.usuarios.schemas import UsuarioAlterar, UsuarioCriar
 from app.seguranca import senha
@@ -92,6 +95,9 @@ class ServicoUsuario(ServicoBase):
             raise Conflito(MENSAGEM_EDICAO_SIMULTANEA)
 
         self.registrar_auditoria("editar", ENTIDADE, str(alterado["id"]))
+        # Vale também para o psicólogo criado antes da Etapa 4, sem configuração.
+        # Se ele deixa de ser psicólogo, a configuração é mantida.
+        self._garantir_configuracao(alterado)
         return alterado
 
     def desativar(self, usuario_id: str) -> Linha:
@@ -151,10 +157,18 @@ class ServicoUsuario(ServicoBase):
             crp=dados.crp,
         )
         criado_id = str(criado["id"])
-        self.registrar_auditoria(
-            "criar", ENTIDADE, criado_id, usuario_id=criado_id if autor_e_o_criado else None
-        )
+        autor = criado_id if autor_e_o_criado else None
+        self.registrar_auditoria("criar", ENTIDADE, criado_id, usuario_id=autor)
+        self._garantir_configuracao(criado, autor=autor)
         return criado
+
+    def _garantir_configuracao(self, usuario: Linha, *, autor: str | None = None) -> None:
+        """Cria a configuração de atendimento do psicólogo, na mesma transação."""
+        if usuario["perfil"] != "psicologo":
+            return
+        ServicoConfiguracao(
+            self.conexao, self.usuario, self.ip, self.origem
+        ).garantir_configuracao(str(usuario["id"]), usuario_id=autor)
 
     def _mudar_ativo(self, usuario_id: str, *, ativo: bool) -> Linha:
         atual = self.repositorio.buscar_por_id_para_atualizar(usuario_id)

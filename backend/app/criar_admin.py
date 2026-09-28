@@ -7,6 +7,10 @@ Uso, dentro da pasta backend:
 O usuário é criado com acesso administrativo. O comando recusa rodar se já
 existir alguém com esse acesso: daí em diante, os usuários são criados pela
 API. A senha é digitada sem aparecer na tela e nunca é exibida.
+
+Se o perfil escolhido for psicólogo, a configuração de atendimento é criada
+junto, na mesma transação, com os valores iniciais (D-E4-2). Isso acontece
+dentro do ServicoUsuario, que este comando usa.
 """
 
 from __future__ import annotations

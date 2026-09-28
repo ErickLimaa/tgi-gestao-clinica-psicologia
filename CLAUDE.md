@@ -110,12 +110,33 @@ explicando o problema que resolve e o impacto na complexidade.
   "Você não pode desativar o próprio usuário." ou "Você não pode remover o próprio
   acesso administrativo.". Evita o sistema ficar sem administrador.
 
+### Decisões da Etapa 4 (configuração e horários)
+
+- **D-E4-1.** Dois blocos de horário do mesmo psicólogo no mesmo dia não podem se
+  sobrepor (409). Blocos encostados são aceitos, como no intervalo `[)` da agenda:
+  08:00 às 12:00 e 12:00 às 18:00 convivem. A regra é do backend, o banco só recusa
+  início repetido. Antes de gravar, o serviço bloqueia a linha do psicólogo em
+  `usuario` com `FOR UPDATE` e lê os blocos do dia com `FOR UPDATE`: o bloqueio em
+  `usuario` cobre o dia ainda vazio e a mudança de dia, que o outro não alcança.
+- **D-E4-2.** A configuração de atendimento nasce junto com o psicólogo, na mesma
+  transação, com duração 60, antecedência 3, `cobra_cancelamento_tardio` e
+  `cobra_falta` verdadeiros. Vale ao criar e ao alterar um usuário cujo perfil
+  final seja `psicologo` sem configuração. Deixar de ser psicólogo não apaga a
+  configuração. O `PUT` da configuração também cria, quando ela não existe: aí o
+  `atualizado_em` é dispensado e a auditoria registra `criar`. É o caminho de
+  conserto dos psicólogos anteriores à Etapa 4. O `GET` sem configuração dá 404 e
+  não grava nada.
+- **D-E4-3.** Bloco de horário é excluído de verdade, com auditoria `excluir`, e o
+  `DELETE` não exige `atualizado_em`. Agendamentos já marcados não são afetados.
+- **D-E4-4.** Qualquer usuário autenticado lê a configuração e a grade de qualquer
+  psicólogo. A escrita segue a V6.
+
 ## Etapas
 
 1. Estrutura base — **concluída**
-2. Banco e conexão — em andamento
-3. Autenticação e usuários
-4. Configuração e horários
+2. Banco e conexão — **concluída**
+3. Autenticação e usuários — **concluída**
+4. Configuração e horários — **concluída**
 5. Pacientes e responsáveis
 6. Agendamentos e recorrência
 7. Prontuário, sessão, adendo e encerramento
