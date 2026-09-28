@@ -24,6 +24,7 @@ PADROES = {
     "DB_SCHEMA": "",
     "JWT_SEGREDO": "",
     "JWT_EXPIRACAO_MINUTOS": "60",
+    "VALIDAR_DIGITO_CPF": "false",
 }
 
 log = logging.getLogger(__name__)
@@ -61,6 +62,9 @@ class Config:
     db_schema: str
     jwt_segredo: str
     jwt_expiracao_minutos: int
+    # Liga a conferência do dígito verificador do CPF (D-E5-4). Desligada, vale
+    # só a regra do banco, de 11 dígitos, o que permite usar CPFs inventados.
+    validar_digito_cpf: bool = False
 
     @property
     def em_desenvolvimento(self) -> bool:
@@ -141,6 +145,10 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
             f"JWT_EXPIRACAO_MINUTOS inválido: {texto_expiracao!r}. Use um número maior que zero."
         )
 
+    texto_cpf = _texto(variaveis, "VALIDAR_DIGITO_CPF").lower()
+    if texto_cpf not in ("true", "false"):
+        raise ValueError(f"VALIDAR_DIGITO_CPF inválido: {texto_cpf!r}. Use true ou false.")
+
     return Config(
         ambiente=ambiente,
         fuso_horario=fuso_horario,
@@ -149,6 +157,7 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
         db_schema=db_schema,
         jwt_segredo=jwt_segredo,
         jwt_expiracao_minutos=jwt_expiracao_minutos,
+        validar_digito_cpf=texto_cpf == "true",
     )
 
 

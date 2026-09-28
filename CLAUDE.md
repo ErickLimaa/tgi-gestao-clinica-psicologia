@@ -131,21 +131,49 @@ explicando o problema que resolve e o impacto na complexidade.
 - **D-E4-4.** Qualquer usuário autenticado lê a configuração e a grade de qualquer
   psicólogo. A escrita segue a V6.
 
+### Decisões da Etapa 5 (pacientes e responsáveis)
+
+- **D-E5-1.** Menor de 18 anos exige responsável legal no próprio cadastro: o
+  `POST` recebe o paciente e a lista de responsáveis, gravados na mesma transação.
+  A idade é calculada com a data de hoje no fuso configurado. Maior de idade pode
+  ter responsável (vínculo `curador`). Também são recusados: alterar a data de
+  nascimento tornando o paciente menor sem responsável (422) e excluir o último
+  responsável de um menor (409).
+- **D-E5-2.** Qualquer usuário autenticado lê e escreve o cadastro de qualquer
+  paciente. São dados cadastrais, não clínicos.
+- **D-E5-3.** Não se desativa paciente com agendamento futuro `agendado` ou
+  `confirmado` (409, com a quantidade). Alterar, desativar e excluir responsável
+  bloqueiam a linha do paciente com `FOR UPDATE` antes de contar.
+- **D-E5-4.** O dígito verificador do CPF é conferido só com
+  `VALIDAR_DIGITO_CPF=true` (padrão `false`). Ligada, recusa também CPF com todos
+  os dígitos iguais. O CPF é opcional e gravado só com dígitos.
+- **Busca de pacientes:** um parâmetro, `busca`, sempre por início do texto. Se,
+  sem ponto, traço e espaço, tiver só dígitos, procura no CPF. Senão, procura no
+  nome, com `LIKE` escapado. O índice `ix_paciente_nome_completo` não atende o
+  `LIKE` na collation `en_US.UTF-8`, mas atende a ordenação da listagem. Não o
+  remova, e não altere o script do banco por isso.
+- **E-mail do paciente** em minúsculas: a tabela `paciente` não tem `CHECK` para
+  isso, então a regra é garantida só pelo backend.
+
 ## Etapas
+
+A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
+9, 8, 11, 12, 13. O Google Calendar (10) foi antecipado para logo depois da agenda
+(6), porque depende de autorização em serviço externo.
 
 1. Estrutura base — **concluída**
 2. Banco e conexão — **concluída**
 3. Autenticação e usuários — **concluída**
 4. Configuração e horários — **concluída**
-5. Pacientes e responsáveis
-6. Agendamentos e recorrência
-7. Prontuário, sessão, adendo e encerramento
-8. Cobranças e pagamentos
-9. Consulta do log de auditoria
-10. Google Calendar
-11. IA administrativa
-12. Testes ponta a ponta
-13. Deploy
+5. Pacientes e responsáveis — **concluída**
+6. Agendamentos e recorrência — próxima
+7. Prontuário, sessão, adendo e encerramento — 4ª depois da 5
+8. Cobranças e pagamentos — 6ª depois da 5
+9. Consulta do log de auditoria — 5ª depois da 5
+10. Google Calendar — 2ª depois da 5, logo após a 6
+11. IA administrativa — 7ª depois da 5
+12. Testes ponta a ponta — 8ª depois da 5
+13. Deploy — última
 
 Faça **uma etapa por vez**. Antes de escrever código, mostre a lista de arquivos que
 vai criar ou alterar e espere a confirmação.

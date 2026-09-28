@@ -3,9 +3,10 @@
 API em Python com FastAPI e PostgreSQL, desenvolvida por etapas.
 As decisões de arquitetura e as regras de negócio estão em `docs/PLANO_BACKEND.md`.
 
-**Etapa atual: 4 (configuração e horários).** Já existem conexão, transação, tradução dos
+**Etapa atual: 5 (pacientes e responsáveis).** Já existem conexão, transação, tradução dos
 erros do PostgreSQL, gravação da auditoria, login com JWT, gestão de usuários com as
-permissões por perfil, e a configuração de atendimento e a grade semanal de cada psicólogo.
+permissões por perfil, a configuração de atendimento e a grade semanal de cada psicólogo,
+e o cadastro de pacientes com seus responsáveis legais.
 
 ## Requisitos
 
@@ -141,6 +142,7 @@ backend/
 │       ├── auditoria/ # gravação do log de auditoria
 │       ├── auth/      # login
 │       ├── configuracao/ # configuração de atendimento e grade de horários
+│       ├── pacientes/ # pacientes e responsáveis legais
 │       └── usuarios/  # gestão de usuários
 ├── sql/
 │   └── 001_criacao_banco.sql   # cópia do script oficial do banco

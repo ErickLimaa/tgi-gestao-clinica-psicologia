@@ -39,6 +39,8 @@ Todo o documento usa quatro marcações:
 | Testes com banco | **Schema temporário** no banco do alwaysdata. A conexão local fica comentada no `.env.example` |
 | Etapa 1 | Concluída em 24/09: 16 testes aprovados na máquina do Erick |
 | Etapa 4 | Concluída em 28/09: módulo `configuracao` (configuração de atendimento e grade de horários), 156 testes aprovados no total. Especificação em `docs/ETAPA4.md`. Seguem em aberto: teto da duração da sessão, limite de blocos e checagem de a sessão caber no bloco (provável Etapa 6). |
+| Etapa 5 | Concluída em 28/09: módulo `pacientes` (paciente e responsável legal), 235 testes aprovados no total. Especificação em `docs/ETAPA5.md`. Seguem em aberto: quem pode desativar paciente, obrigatoriedade de `autorizacao_atendimento_em` e limites de idade. |
+| Ordem de execução | A numeração das etapas não muda. A partir da 5, a ordem é: **5, 6, 10, 7, 9, 8, 11, 12, 13**. O Google Calendar (10) foi antecipado para logo depois da agenda (6), porque depende de autorização em serviço externo. |
 | Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
 
 **Regras de negócio**
@@ -62,6 +64,16 @@ Todo o documento usa quatro marcações:
 | D-E4-2 | A configuração de atendimento nasce com o psicólogo, na mesma transação (60 min, 3 h, cobra cancelamento tardio, cobra falta). Também é criada ao alterar um usuário cujo perfil final é psicólogo sem configuração, e nunca é apagada. O `PUT` cria quando não existe, sem exigir `atualizado_em`, com auditoria `criar`: é o conserto dos psicólogos anteriores à Etapa 4. |
 | D-E4-3 | Bloco de horário é excluído de verdade, com auditoria `excluir`. O `DELETE` não exige `atualizado_em`. |
 | D-E4-4 | Qualquer usuário autenticado lê configuração e grade de qualquer psicólogo. A escrita segue a V6. |
+| D-E5-1 | Menor de 18 anos exige responsável legal no próprio cadastro, gravado na mesma transação do paciente. Idade calculada com a data de hoje no fuso configurado. Maior pode ter responsável (`curador`). Alterar a data tornando menor sem responsável dá 422, e excluir o último responsável de um menor dá 409. |
+| D-E5-2 | Qualquer usuário autenticado lê e escreve o cadastro de pacientes e responsáveis. São dados cadastrais; o acesso clínico é da Etapa 7. |
+| D-E5-3 | Não se desativa paciente com agendamento futuro `agendado` ou `confirmado` (409, com a quantidade). Alterar paciente, desativar e excluir responsável bloqueiam a linha do paciente com `FOR UPDATE` antes da checagem. |
+| D-E5-4 | Dígito verificador do CPF implementado e testado, ligado por `VALIDAR_DIGITO_CPF` (padrão `false`). Ligado, recusa também CPF com todos os dígitos iguais. CPF opcional, gravado só com dígitos. |
+| Busca de pacientes | Parâmetro único `busca`, sempre por início do texto: só dígitos (sem ponto, traço e espaço) procura CPF; o resto procura nome com `LIKE` escapado. Na collation `en_US.UTF-8` do banco, o índice `ix_paciente_nome_completo` não atende o `LIKE` com prefixo (conferido com `EXPLAIN`), mas atende a ordenação por `lower(nome_completo)` da listagem. O script do banco não foi alterado. |
+
+**Pendências para a Etapa 6 (Agenda)**
+
+- Mover `RepositorioPaciente.contar_agendamentos_futuros_em_aberto` para o `RepositorioAgendamento`.
+- A criação de agendamento também precisa bloquear a linha do paciente com `FOR UPDATE`, para fechar a corrida entre desativar o paciente e agendar: sem isso, uma desativação e um agendamento simultâneos podem passar juntos.
 
 **Pendências para a Etapa 13 (Deploy)**
 

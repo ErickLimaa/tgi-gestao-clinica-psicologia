@@ -1,6 +1,6 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 4: configuração de atendimento e grade de horários dos psicólogos.
+Etapa 5: cadastro de pacientes e responsáveis legais.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -17,10 +17,11 @@ from app.config import Config, config
 from app.erros import ErroNegocio
 from app.modulos.auth.router import router as router_auth
 from app.modulos.configuracao.router import router as router_configuracao
+from app.modulos.pacientes.router import router as router_pacientes
 from app.modulos.usuarios.router import router as router_usuarios
 
 TITULO = "Sistema de Gestão para Clínicas de Psicologia"
-VERSAO = "0.4.0"
+VERSAO = "0.5.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -56,6 +57,14 @@ _MENSAGENS_VALIDACAO = {
     "int_from_float": "Informe um número inteiro.",
     "time_type": "Informe um horário válido, como 08:00.",
     "time_parsing": "Informe um horário válido, como 08:00.",
+    "date_type": "Informe uma data válida.",
+    "date_parsing": "Informe uma data válida.",
+    "date_from_datetime_parsing": "Informe uma data válida.",
+    "date_from_datetime_inexact": "Informe só a data, sem horário.",
+    "decimal_type": "Informe um valor numérico.",
+    "decimal_parsing": "Informe um valor numérico.",
+    "finite_number": "Informe um valor numérico.",
+    "list_type": "Informe uma lista.",
     "json_invalid": "O corpo da requisição não é um JSON válido.",
     "model_attributes_type": "O corpo da requisição está em um formato inválido.",
     "dict_type": "O corpo da requisição está em um formato inválido.",
@@ -100,6 +109,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_auth)
     app.include_router(router_usuarios)
     app.include_router(router_configuracao)
+    app.include_router(router_pacientes)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():

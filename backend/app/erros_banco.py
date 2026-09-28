@@ -41,7 +41,7 @@ MENSAGENS_POR_RESTRICAO: dict[str, tuple[type[ErroNegocio], str]] = {
     ),
     "uq_responsavel_legal_paciente_cpf": (
         Conflito,
-        "Este responsável já está cadastrado para o paciente.",
+        "Já existe um responsável com este CPF cadastrado para o paciente.",
     ),
     "uq_agendamento_google_event": (
         Conflito,
@@ -66,6 +66,27 @@ MENSAGENS_POR_RESTRICAO: dict[str, tuple[type[ErroNegocio], str]] = {
         "O perfil administrador exige acesso administrativo.",
     ),
     "ck_paciente_cpf_formato": (RegraViolada, "O CPF deve ter 11 dígitos, sem pontos nem traço."),
+    "ck_paciente_textos": (
+        RegraViolada,
+        "Nome completo e telefone são obrigatórios, e nenhum texto informado pode ficar em branco.",
+    ),
+    "ck_paciente_valor": (RegraViolada, "O valor da sessão não pode ser negativo."),
+    "ck_paciente_contato_emergencia": (
+        RegraViolada,
+        "Informe o nome e o telefone do contato de emergência, ou nenhum dos dois.",
+    ),
+    "ck_responsavel_legal_textos": (
+        RegraViolada,
+        "Nome e telefone do responsável são obrigatórios.",
+    ),
+    "ck_responsavel_legal_cpf_formato": (
+        RegraViolada,
+        "O CPF do responsável deve ter 11 dígitos, sem pontos nem traço.",
+    ),
+    "ck_responsavel_legal_vinculo": (
+        RegraViolada,
+        "O vínculo do responsável deve ser mãe, pai, tutor, curador ou outro.",
+    ),
     "ck_paciente_inativacao": (
         RegraViolada,
         "Paciente ativo não pode ter data de inativação, e paciente inativo precisa ter.",
