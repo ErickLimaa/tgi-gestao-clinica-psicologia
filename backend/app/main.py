@@ -1,6 +1,6 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 5: cadastro de pacientes e responsáveis legais.
+Etapa 6: agendamentos e recorrência.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -8,6 +8,7 @@ As rotas são síncronas (``def``), conforme a decisão D3.
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -15,13 +16,14 @@ from fastapi.responses import JSONResponse
 from app import db
 from app.config import Config, config
 from app.erros import ErroNegocio
+from app.modulos.agenda.router import router as router_agenda
 from app.modulos.auth.router import router as router_auth
 from app.modulos.configuracao.router import router as router_configuracao
 from app.modulos.pacientes.router import router as router_pacientes
 from app.modulos.usuarios.router import router as router_usuarios
 
 TITULO = "Sistema de Gestão para Clínicas de Psicologia"
-VERSAO = "0.5.0"
+VERSAO = "0.6.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -29,7 +31,11 @@ def registrar_tratadores(app: FastAPI) -> None:
 
     @app.exception_handler(ErroNegocio)
     async def tratar_erro_negocio(request: Request, exc: ErroNegocio) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_http, content={"detalhe": exc.mensagem})
+        # O detalhe vem sempre; os extras, quando houver, vêm ao lado dele
+        return JSONResponse(
+            status_code=exc.status_http,
+            content={"detalhe": exc.mensagem, **jsonable_encoder(exc.extras)},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def tratar_erro_validacao(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -110,6 +116,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_usuarios)
     app.include_router(router_configuracao)
     app.include_router(router_pacientes)
+    app.include_router(router_agenda)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():

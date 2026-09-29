@@ -40,6 +40,7 @@ Todo o documento usa quatro marcações:
 | Etapa 1 | Concluída em 24/09: 16 testes aprovados na máquina do Erick |
 | Etapa 4 | Concluída em 28/09: módulo `configuracao` (configuração de atendimento e grade de horários), 156 testes aprovados no total. Especificação em `docs/ETAPA4.md`. Seguem em aberto: teto da duração da sessão, limite de blocos e checagem de a sessão caber no bloco (provável Etapa 6). |
 | Etapa 5 | Concluída em 28/09: módulo `pacientes` (paciente e responsável legal), 235 testes aprovados no total. Especificação em `docs/ETAPA5.md`. Seguem em aberto: quem pode desativar paciente, obrigatoriedade de `autorizacao_atendimento_em` e limites de idade. |
+| Etapa 6 | Concluída em 29/09: módulo `agenda` (agendamento, série recorrente e transições), 323 testes aprovados no total no banco local (88 novos). Especificação em `docs/ETAPA6.md`. Comportamentos de implementação: na edição, se só o início vier, o fim acompanha, mantendo a duração; psicólogo sem configuração precisa informar o fim (422). A colisão entre ocorrências da mesma série é inalcançável pela API, porque a D-E6-1 prende o atendimento a um dia e o passo é de 7 ou 14 dias, então ela é testada direto na função. |
 | Ordem de execução | A numeração das etapas não muda. A partir da 5, a ordem é: **5, 6, 10, 7, 9, 8, 11, 12, 13**. O Google Calendar (10) foi antecipado para logo depois da agenda (6), porque depende de autorização em serviço externo. |
 | Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
 
@@ -69,11 +70,34 @@ Todo o documento usa quatro marcações:
 | D-E5-3 | Não se desativa paciente com agendamento futuro `agendado` ou `confirmado` (409, com a quantidade). Alterar paciente, desativar e excluir responsável bloqueiam a linha do paciente com `FOR UPDATE` antes da checagem. |
 | D-E5-4 | Dígito verificador do CPF implementado e testado, ligado por `VALIDAR_DIGITO_CPF` (padrão `false`). Ligado, recusa também CPF com todos os dígitos iguais. CPF opcional, gravado só com dígitos. |
 | Busca de pacientes | Parâmetro único `busca`, sempre por início do texto: só dígitos (sem ponto, traço e espaço) procura CPF; o resto procura nome com `LIKE` escapado. Na collation `en_US.UTF-8` do banco, o índice `ix_paciente_nome_completo` não atende o `LIKE` com prefixo (conferido com `EXPLAIN`), mas atende a ordenação por `lower(nome_completo)` da listagem. O script do banco não foi alterado. |
+| D-E6-1 | Agendamento fora da grade é recusado (422): precisa caber inteiro num único bloco do psicólogo, no horário local, com início e fim na mesma data local. |
+| D-E6-2 | Série recorrente é tudo ou nada. Único lugar com checagem prévia de sobreposição, contra a agenda e entre as ocorrências; o `EXCLUDE` segue como garantia final. |
+| D-E6-3 | `realizado`, `falta` e cancelamento pelo paciente funcionam desde a Etapa 6, sem cobrança. A Etapa 8 volta nessas transições. |
+| D-E6-4 | Não se cria nem se remarca para início no passado. `realizado` e `falta` só depois do início. Ambos 422. |
+| D-E6-5 | O administrador tem na agenda o mesmo acesso da secretária, inclusive as mesmas recusas. |
+| D-E6-6 | Série recusada: 422 sempre, `detalhe` com a frase geral e `ocorrencias` com cada data e motivo. O corpo de erro pode trazer campos estruturados além do `detalhe`. |
+| D-E6-7 | Acesso administrativo dá poder administrativo, nunca clínico: o psicólogo com `acesso_administrativo` faz na agenda de qualquer psicólogo o que a secretária faz, mas `realizado`, `falta` e cancelamento pelo paciente são só do psicólogo do atendimento. |
+| D-E6-8 | Filtros `de` e `ate` são data e hora, semiabertos (`inicio >= de` e `inicio < ate`), lidos no fuso da clínica quando vêm sem fuso. |
+| Dependência entre módulos | Um módulo importa o repositório de outro, nunca o serviço. `contar_agendamentos_futuros_em_aberto` mudou do `RepositorioPaciente` para o `RepositorioAgendamento`. |
 
-**Pendências para a Etapa 6 (Agenda)**
+**Resolvido na Etapa 6:** a corrida entre desativar o paciente e agendar. A criação e a edição leem o paciente com `FOR SHARE`, que conflita com o `FOR UPDATE` da desativação. O mesmo vale para o psicólogo em `usuario`, contra as escritas na grade. Os dois testes de concorrência falham quando o bloqueio correspondente é retirado.
 
-- Mover `RepositorioPaciente.contar_agendamentos_futuros_em_aberto` para o `RepositorioAgendamento`.
-- A criação de agendamento também precisa bloquear a linha do paciente com `FOR UPDATE`, para fechar a corrida entre desativar o paciente e agendar: sem isso, uma desativação e um agendamento simultâneos podem passar juntos.
+**Pendências para a Etapa 7 (Prontuário)**
+
+- Mover `RepositorioAgendamento.prontuario_encerrado` para o `RepositorioProntuario`.
+- A checagem da V4, ao marcar `realizado`, lê o prontuário sem bloqueio. Decidir se o encerramento do prontuário e o `realizado` precisam ser serializados, por exemplo com bloqueio na linha do prontuário.
+
+**Pendências para a Etapa 8 (Cobranças)**
+
+- Voltar nas transições `realizado`, `falta` e cancelamento pelo paciente para gravar a cobrança, ou a decisão de não cobrar (V1), na mesma transação.
+- Faltas e cancelamentos pelo paciente gravados antes da Etapa 8 não terão decisão de cobrança. No banco de desenvolvimento isso não importa.
+- Classificação de cancelamento tardio pela `antecedencia_cancelamento_horas` da configuração.
+
+**Em aberto na agenda, para decisão do Erick quando surgirem**
+
+- Operações sobre a série inteira, como cancelar esta ocorrência e as próximas. Hoje cada ocorrência é independente.
+- Obrigar a duração a ser igual à da configuração. Hoje o fim informado é aceito livremente.
+- Restrição de tempo para cancelar um agendamento cujo horário já passou.
 
 **Pendências para a Etapa 13 (Deploy)**
 

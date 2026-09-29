@@ -14,6 +14,9 @@ Nas operações que dependem de contar responsáveis ou agendamentos, a linha do
 paciente é bloqueada com FOR UPDATE antes da contagem. Assim duas requisições
 simultâneas não passam juntas pela mesma checagem, por exemplo excluindo os
 dois últimos responsáveis de um menor.
+
+Os agendamentos são contados pelo RepositorioAgendamento. Um módulo importa o
+repositório de outro, nunca o serviço, e assim não há import circular.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from datetime import date
 from app.base.repositorio import Linha
 from app.base.servico import ServicoBase
 from app.erros import Conflito, NaoEncontrado, RegraViolada
+from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.pacientes.repositorio import (
     CAMPOS_PACIENTE,
     CAMPOS_RESPONSAVEL,
@@ -77,6 +81,7 @@ class ServicoPaciente(ServicoBase):
         super().__init__(conexao, usuario_logado, ip, origem)
         self.pacientes = RepositorioPaciente(conexao)
         self.responsaveis = RepositorioResponsavelLegal(conexao)
+        self.agendamentos = RepositorioAgendamento(conexao)
 
     # ------------------------------------------------------------------
     # Paciente
@@ -154,7 +159,7 @@ class ServicoPaciente(ServicoBase):
         if not atual["ativo"]:
             raise Conflito("Este paciente já está inativo.")
 
-        abertos = self.pacientes.contar_agendamentos_futuros_em_aberto(paciente_id)
+        abertos = self.agendamentos.contar_agendamentos_futuros_em_aberto(paciente_id)
         if abertos == 1:
             raise Conflito(
                 "Este paciente tem 1 agendamento futuro em aberto. "

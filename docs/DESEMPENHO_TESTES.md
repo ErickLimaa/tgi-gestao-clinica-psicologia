@@ -77,8 +77,12 @@ vazar estado de um teste para outro).
 
 | | Remoto | Local |
 |---|---|---|
-| Tempo da suíte | PENDENTE | 3min02s |
-| Hashes Argon2 na suíte | 15 | 15 (antes: 204) |
+| Tempo da suíte | 18min05s (antes: 18min20s) | 3min02s (antes: 7min16s) |
+| Hashes Argon2 na suíte | 15 (antes: 204) | 15 (antes: 204) |
+
+No remoto o ganho é pequeno porque o tempo continua dominado pela rede: as
+correções atacaram o custo do `TRUNCATE` no Windows e o hash, e não as idas e
+voltas nem a abertura de conexão.
 
 O banco local é o padrão no desenvolvimento. O remoto fica para uma rodada de
 confirmação antes de fechar cada etapa.

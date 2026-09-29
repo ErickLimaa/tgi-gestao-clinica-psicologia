@@ -21,6 +21,8 @@ SQL_BUSCAR_POR_ID = f"SELECT {COLUNAS} FROM usuario WHERE id = %s"
 
 SQL_BUSCAR_POR_ID_PARA_ATUALIZAR = f"SELECT {COLUNAS} FROM usuario WHERE id = %s FOR UPDATE"
 
+SQL_BUSCAR_POR_ID_COMPARTILHADO = f"SELECT {COLUNAS} FROM usuario WHERE id = %s FOR SHARE"
+
 SQL_BUSCAR_COM_HASH_POR_EMAIL = f"SELECT {COLUNAS}, senha_hash FROM usuario WHERE email = %s"
 
 SQL_BUSCAR_COM_HASH_PARA_ATUALIZAR = (
@@ -75,6 +77,13 @@ class RepositorioUsuario(RepositorioBase):
     def buscar_por_id_para_atualizar(self, usuario_id: str) -> Linha | None:
         """Lê o usuário e bloqueia a linha até o fim da transação."""
         return self._buscar_um(SQL_BUSCAR_POR_ID_PARA_ATUALIZAR, (usuario_id,))
+
+    def buscar_por_id_compartilhado(self, usuario_id: str) -> Linha | None:
+        """Lê o usuário com FOR SHARE: impede que outra transação o altere até o fim desta.
+
+        Várias leituras compartilhadas convivem; quem espera é quem usa FOR UPDATE.
+        """
+        return self._buscar_um(SQL_BUSCAR_POR_ID_COMPARTILHADO, (usuario_id,))
 
     def buscar_com_hash_por_email(self, email: str) -> Linha | None:
         """Usado só no login: traz também o senha_hash."""

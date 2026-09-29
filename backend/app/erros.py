@@ -11,13 +11,18 @@ from __future__ import annotations
 
 
 class ErroNegocio(Exception):
-    """Base de todos os erros previstos pelas regras do sistema."""
+    """Base de todos os erros previstos pelas regras do sistema.
+
+    Os extras são campos estruturados que vão no corpo da resposta ao lado do
+    ``detalhe``, como a lista de ocorrências recusadas de uma série (D-E6-6).
+    """
 
     status_http = 400
 
-    def __init__(self, mensagem: str) -> None:
+    def __init__(self, mensagem: str, extras: dict | None = None) -> None:
         super().__init__(mensagem)
         self.mensagem = mensagem
+        self.extras = extras or {}
 
 
 class NaoAutenticado(ErroNegocio):

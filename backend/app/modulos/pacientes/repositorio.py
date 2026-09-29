@@ -35,6 +35,8 @@ SQL_PACIENTE_POR_ID = f"SELECT {COLUNAS_PACIENTE} FROM paciente WHERE id = %s"
 
 SQL_PACIENTE_POR_ID_PARA_ATUALIZAR = f"SELECT {COLUNAS_PACIENTE} FROM paciente WHERE id = %s FOR UPDATE"
 
+SQL_PACIENTE_POR_ID_COMPARTILHADO = f"SELECT {COLUNAS_PACIENTE} FROM paciente WHERE id = %s FOR SHARE"
+
 # Busca por início do texto, no nome ou no CPF.
 #
 # O índice ix_paciente_nome_completo, em lower(nome_completo), NÃO atende o
@@ -83,14 +85,6 @@ SQL_REATIVAR_PACIENTE = f"""
     RETURNING {COLUNAS_PACIENTE}
 """
 
-SQL_CONTAR_AGENDAMENTOS_FUTUROS_EM_ABERTO = """
-    SELECT count(*) AS total
-      FROM agendamento
-     WHERE paciente_id = %s
-       AND inicio > now()
-       AND status IN ('agendado', 'confirmado')
-"""
-
 
 def escapar_like(texto: str) -> str:
     """Faz %, _ e a barra invertida valerem como texto comum no LIKE."""
@@ -104,6 +98,13 @@ class RepositorioPaciente(RepositorioBase):
     def buscar_por_id_para_atualizar(self, paciente_id: str) -> Linha | None:
         """Lê o paciente e bloqueia a linha até o fim da transação."""
         return self._buscar_um(SQL_PACIENTE_POR_ID_PARA_ATUALIZAR, (paciente_id,))
+
+    def buscar_por_id_compartilhado(self, paciente_id: str) -> Linha | None:
+        """Lê o paciente com FOR SHARE: impede que outra transação o altere até o fim desta.
+
+        Várias leituras compartilhadas convivem; quem espera é quem usa FOR UPDATE.
+        """
+        return self._buscar_um(SQL_PACIENTE_POR_ID_COMPARTILHADO, (paciente_id,))
 
     def listar(
         self, *, ativo: bool | None = None, nome: str | None = None, cpf: str | None = None
@@ -129,14 +130,6 @@ class RepositorioPaciente(RepositorioBase):
 
     def reativar(self, paciente_id: str, atualizado_em: datetime) -> Linha | None:
         return self._executar_retornando(SQL_REATIVAR_PACIENTE, (paciente_id, atualizado_em))
-
-    def contar_agendamentos_futuros_em_aberto(self, paciente_id: str) -> int:
-        """Agendamentos com início no futuro e status agendado ou confirmado (D-E5-3).
-
-        Provisório: consulta a tabela agendamento, cujo módulo só nasce na
-        Etapa 6. Na Etapa 6, este método se muda para o RepositorioAgendamento.
-        """
-        return self._buscar_um(SQL_CONTAR_AGENDAMENTOS_FUTUROS_EM_ABERTO, (paciente_id,))["total"]
 
 
 # --------------------------------------------------------------------------

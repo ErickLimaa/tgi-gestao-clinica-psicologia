@@ -92,6 +92,18 @@ MENSAGENS_POR_RESTRICAO: dict[str, tuple[type[ErroNegocio], str]] = {
         "Paciente ativo não pode ter data de inativação, e paciente inativo precisa ter.",
     ),
     "ck_agendamento_periodo": (RegraViolada, "O fim do atendimento deve ser depois do início."),
+    "ck_agendamento_modalidade": (
+        RegraViolada,
+        "A modalidade do atendimento deve ser presencial ou online.",
+    ),
+    "ck_agendamento_status": (
+        RegraViolada,
+        "A situação do agendamento deve ser agendado, confirmado, realizado, cancelado ou falta.",
+    ),
+    "ck_agendamento_origem": (
+        RegraViolada,
+        "A origem do cancelamento deve ser o paciente ou o profissional.",
+    ),
     "ck_agendamento_cancelamento": (
         RegraViolada,
         "Cancelamento exige data e origem, e só se aplica a agendamento cancelado.",

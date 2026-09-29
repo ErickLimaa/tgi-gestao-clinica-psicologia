@@ -33,6 +33,10 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
 - **Sem ORM.** SQL escrito à mão com `psycopg` 3.
 - **Sem camada de entidades de domínio.** Os dados circulam como dicionário ou schema
   do Pydantic.
+- **Dependência entre módulos:** um módulo pode importar o **repositório** de outro,
+  nunca o **serviço**. Assim não há import circular. Exemplos: o `ServicoAgenda` usa
+  o `RepositorioPaciente` e o `RepositorioUsuario`; o `ServicoPaciente` usa o
+  `RepositorioAgendamento`.
 
 ## Decisões técnicas fechadas
 
@@ -77,6 +81,10 @@ explicando o problema que resolve e o impacto na complexidade.
 11. **Formato único de erro.** Todo erro sai como `{"detalhe": "..."}`. O erro de
     validação (422) acrescenta a lista `erros`, para o frontend destacar o campo:
     `{"detalhe": "primeira mensagem", "erros": [{"campo": "senha", "mensagem": "..."}]}`.
+    O corpo do erro pode trazer outros campos estruturados além do `detalhe`, como o
+    `erros` da validação e o `ocorrencias` da série recusada (D-E6-6), passados pelos
+    `extras` do `ErroNegocio`. O `detalhe` vem sempre, com a frase geral, para que um
+    tratamento genérico no frontend funcione sem conhecer os campos extras.
     O tratador está em `app/main.py`, e as mensagens são escritas para o usuário.
 
 ## Regras de negócio já decididas
@@ -155,6 +163,42 @@ explicando o problema que resolve e o impacto na complexidade.
 - **E-mail do paciente** em minúsculas: a tabela `paciente` não tem `CHECK` para
   isso, então a regra é garantida só pelo backend.
 
+### Decisões da Etapa 6 (agenda)
+
+- **D-E6-1.** Agendamento fora da grade é recusado (422). Ele precisa caber inteiro
+  num único bloco de `horario_atendimento` do psicólogo, comparando no horário local
+  da clínica, e início e fim precisam cair na mesma data local. A mensagem diz o dia
+  e o horário recusados.
+- **D-E6-2.** Série recorrente é tudo ou nada: se alguma ocorrência colidir, cair fora
+  da grade ou estiver no passado, nenhuma é gravada, e a resposta lista cada data com
+  o motivo. É o único lugar com checagem prévia de sobreposição, contra a agenda e
+  entre as ocorrências. O `EXCLUDE` continua sendo a garantia final.
+- **D-E6-3.** `realizado`, `falta` e cancelamento pelo paciente funcionam desde já,
+  sem cobrança. A Etapa 8 volta nessas transições para gravar a cobrança na mesma
+  transação.
+- **D-E6-4.** Não se cria nem se remarca agendamento com início no passado.
+  `realizado` e `falta` só depois do horário de início. Ambos 422. Confirmar e
+  cancelar não têm restrição de tempo.
+- **D-E6-5.** O administrador tem, na agenda, o mesmo acesso da secretária: cria,
+  edita, confirma, cancela pelo profissional e troca o psicólogo. Não marca
+  `realizado`, `falta` nem cancelamento pelo paciente.
+- **D-E6-6.** A série recusada responde 422, sempre, com a frase geral no `detalhe`
+  e a lista estruturada em `ocorrencias`: `[{"inicio": "...", "motivo": "..."}]`.
+- **D-E6-7.** Acesso administrativo dá poder administrativo, nunca clínico. Na agenda,
+  o psicólogo com `acesso_administrativo` faz na agenda de qualquer psicólogo o que a
+  secretária faz. Marcar `realizado`, `falta` e cancelamento pelo paciente continua
+  exclusivo do psicólogo do atendimento, com ou sem acesso administrativo.
+- **D-E6-8.** Os filtros `de` e `ate` da listagem são data e hora, em intervalo
+  semiaberto: `inicio >= de` e `inicio < ate`. Sem fuso, valem no fuso da clínica.
+- **Sobreposição é do banco.** No agendamento único não há checagem prévia: o
+  `EXCLUDE` recusa, e o erro vira 409.
+- **Bloqueios na criação e na edição:** `SELECT ... FOR SHARE` na linha do paciente
+  (fecha a corrida com a desativação, que usa `FOR UPDATE`) e na linha do psicólogo
+  em `usuario` (a grade não muda no meio da checagem). As transições leem o
+  agendamento com `FOR UPDATE` e não exigem `atualizado_em`.
+- **Recorrência** soma 7 ou 14 dias no horário local e só depois aplica o fuso, em
+  `app/modulos/agenda/recorrencia.py`, função pura testada sem banco.
+
 ## Etapas
 
 A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
@@ -166,11 +210,11 @@ A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 1
 3. Autenticação e usuários — **concluída**
 4. Configuração e horários — **concluída**
 5. Pacientes e responsáveis — **concluída**
-6. Agendamentos e recorrência — próxima
+6. Agendamentos e recorrência — **concluída**
 7. Prontuário, sessão, adendo e encerramento — 4ª depois da 5
 8. Cobranças e pagamentos — 6ª depois da 5
 9. Consulta do log de auditoria — 5ª depois da 5
-10. Google Calendar — 2ª depois da 5, logo após a 6
+10. Google Calendar — 2ª depois da 5, logo após a 6 — próxima
 11. IA administrativa — 7ª depois da 5
 12. Testes ponta a ponta — 8ª depois da 5
 13. Deploy — última
@@ -199,6 +243,7 @@ mensagem.**
 | `docs/ANALISE_BACKEND.md` | Análise do modelo: tabelas, relacionamentos e regras por área |
 | `backend/sql/001_criacao_banco.sql` | O modelo do banco |
 | `backend/sql/testes_banco.sql` | 59 testes das regras do banco, usados no artigo |
+| `docs/DESEMPENHO_TESTES.md` | Medição do tempo da suíte, local e remoto, e a anatomia de uma requisição, usada no artigo |
 
 ## Estilo de escrita
 
