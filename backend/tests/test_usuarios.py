@@ -24,6 +24,11 @@ SENHA = "Senha@Forte1"
 SENHA_NOVA = "Outra#Senha2"
 SEGREDO = "segredo-de-teste-com-tamanho-suficiente-para-hs256"
 
+# Hash de SENHA calculado uma vez, para os usuários gravados direto no banco.
+# Cada hash Argon2id custa cerca de 80 ms. Os testes de senha e as requisições
+# à API continuam gerando hash de verdade.
+HASH_SENHA = senha.gerar_hash(SENHA)
+
 
 # --------------------------------------------------------------------------
 # Apoio
@@ -82,7 +87,7 @@ def criar_usuario(
     usuario = repositorio.inserir(
         nome=f"Usuário {email}",
         email=email,
-        senha_hash=senha_hash or senha.gerar_hash(SENHA),
+        senha_hash=senha_hash or HASH_SENHA,
         perfil=perfil,
         acesso_administrativo=acesso_administrativo,
         crp=crp,

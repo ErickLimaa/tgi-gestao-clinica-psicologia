@@ -20,14 +20,29 @@ import pytest
 RAIZ = Path(__file__).resolve().parent.parent
 ARQUIVO_SQL = RAIZ / "sql" / "001_criacao_banco.sql"
 
-TABELAS = (
+# Limpeza entre testes. O TRUNCATE recria os arquivos de cada tabela, índice e
+# sequência, o que no PostgreSQL para Windows custa cerca de 1,7 s para as 15
+# tabelas. O DELETE em tabela quase vazia custa poucos milissegundos. Por isso
+# só vão por TRUNCATE as tabelas cujos gatilhos recusam DELETE:
+# - log_auditoria, sessao_adendo e prontuario_encerramento são somente de
+#   inclusão (fn_somente_insercao) e recusam qualquer DELETE;
+# - sessao é diferente: aceita excluir rascunho, mas o gatilho fn_sessao_regras
+#   recusa excluir sessão finalizada. Um DELETE funcionaria até o primeiro teste
+#   que finalizar uma sessão, e então a limpeza quebraria.
+# O TRUNCATE não dispara gatilhos de linha, e o RESTART IDENTITY zera o id de
+# log_auditoria, a única tabela com identidade.
+TABELAS_TRUNCATE = (
     "log_auditoria",
+    "sessao_adendo",
+    "prontuario_encerramento",
+    "sessao",
+)
+
+# As demais, em ordem de dependência: quem aponta para outra tabela vem antes dela.
+TABELAS_DELETE = (
     "pagamento",
     "cobranca",
     "interacao_ia",
-    "sessao_adendo",
-    "sessao",
-    "prontuario_encerramento",
     "prontuario",
     "agendamento",
     "responsavel_legal",
@@ -36,6 +51,11 @@ TABELAS = (
     "horario_atendimento",
     "configuracao_atendimento",
     "usuario",
+)
+
+LIMPEZA = "; ".join(
+    [f"TRUNCATE {', '.join(TABELAS_TRUNCATE)} RESTART IDENTITY"]
+    + [f"DELETE FROM {tabela}" for tabela in TABELAS_DELETE]
 )
 
 
@@ -84,6 +104,7 @@ def conexao(url_banco: str, schema_de_teste: str):
     finally:
         conexao.rollback()
         with conexao.cursor() as cursor:
-            cursor.execute(f"TRUNCATE {', '.join(TABELAS)} RESTART IDENTITY CASCADE")
+            # Um comando só, para ser uma única ida e volta ao servidor.
+            cursor.execute(LIMPEZA)
         conexao.commit()
         conexao.close()
