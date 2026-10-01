@@ -36,7 +36,7 @@ Todo o documento usa quatro marcações:
 | Bibliotecas aprovadas depois | B8 `tzdata` (24/09): sem ela o `zoneinfo` não encontra `America/Sao_Paulo` no Windows, e os testes da Etapa 1 falhavam. B9 `cryptography` entrou no `requirements.txt` na Etapa 10 (30/09), e o `httpx` passou a ser dependência de execução, não só de teste. O `requirements.txt` exige `fastapi>=0.121` (D-E10-5). |
 | Bibliotecas não adicionadas | B3 `psycopg-pool` e B7 `pydantic-settings` ficam fora por enquanto. Se surgir necessidade real, apresento a justificativa antes. |
 | Arquitetura | Orientada a objetos, com **serviço mais repositório** por módulo: um repositório por tabela (15) e um serviço por módulo (10), todos herdando de `RepositorioBase` e `ServicoBase` |
-| Testes com banco | **Schema temporário** no banco do alwaysdata. A conexão local fica comentada no `.env.example` |
+| Testes com banco | **Schema temporário** no **PostgreSQL local**, o único banco em uso. Desde 01/10 o banco do alwaysdata não é mais usado, e não existe rodada remota. O sistema terá um servidor Linux próprio, ainda a configurar (Etapa 13). |
 | Etapa 1 | Concluída em 24/09: 16 testes aprovados na máquina do Erick |
 | Etapa 4 | Concluída em 28/09: módulo `configuracao` (configuração de atendimento e grade de horários), 156 testes aprovados no total. Especificação em `docs/ETAPA4.md`. Seguem em aberto: teto da duração da sessão, limite de blocos e checagem de a sessão caber no bloco (provável Etapa 6). |
 | Etapa 5 | Concluída em 28/09: módulo `pacientes` (paciente e responsável legal), 235 testes aprovados no total. Especificação em `docs/ETAPA5.md`. Seguem em aberto: quem pode desativar paciente, obrigatoriedade de `autorizacao_atendimento_em` e limites de idade. |
@@ -122,7 +122,8 @@ Todo o documento usa quatro marcações:
 
 **Pendências para a Etapa 13 (Deploy)**
 
-- Custo de conexão (medido em 25/09): cada requisição abre uma conexão nova, e abrir uma conexão com o alwaysdata levou cerca de 1,25 s a partir da máquina de desenvolvimento, com 200 ms por ida ao banco. Se a API não ficar perto do banco, reavaliar o B3 `psycopg-pool` antes do deploy.
+- Configurar o servidor Linux próprio, que substitui o alwaysdata: PostgreSQL, a API e as variáveis de ambiente de produção.
+- Custo de conexão: cada requisição abre uma conexão nova. Medido em 25/09 com o alwaysdata, abrir uma conexão levava cerca de 1,25 s a partir da máquina de desenvolvimento, com 200 ms por ida ao banco; no PostgreSQL local, no Windows, cerca de 170 ms. No servidor Linux, medir com a API e o banco na mesma máquina e, se o custo for alto, reavaliar o B3 `psycopg-pool`.
 
 ---
 

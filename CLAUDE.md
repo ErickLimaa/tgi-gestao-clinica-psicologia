@@ -287,6 +287,11 @@ uvicorn app.main:app --reload      # API em http://127.0.0.1:8000/docs
 
 Os testes de banco usam a `DATABASE_URL` do arquivo `backend/.env`, criam um schema
 temporário, rodam o `001_criacao_banco.sql` dentro dele e apagam no fim.
+
+**Banco: só o local.** Os testes rodam apenas no PostgreSQL local. O banco do
+alwaysdata não é mais usado. O sistema terá um servidor Linux próprio, que ainda será
+configurado; até lá, **não existe rodada remota**: não rode a suíte contra outro banco
+nem peça essa rodada ao fim de uma etapa.
 **O `.env` nunca vai para o repositório, e a senha nunca aparece em código, log ou
 mensagem.**
 
@@ -298,7 +303,7 @@ mensagem.**
 | `docs/ANALISE_BACKEND.md` | Análise do modelo: tabelas, relacionamentos e regras por área |
 | `backend/sql/001_criacao_banco.sql` | O modelo do banco |
 | `backend/sql/testes_banco.sql` | 59 testes das regras do banco, usados no artigo |
-| `docs/DESEMPENHO_TESTES.md` | Medição do tempo da suíte, local e remoto, e a anatomia de uma requisição, usada no artigo |
+| `docs/DESEMPENHO_TESTES.md` | Medição do tempo da suíte e a anatomia de uma requisição, no banco local e no alwaysdata (medição histórica, de quando ele ainda era usado), usada no artigo |
 
 ## Estilo de escrita
 
