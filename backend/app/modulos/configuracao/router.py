@@ -8,11 +8,10 @@ from __future__ import annotations
 
 from uuid import UUID
 
-import psycopg
 from fastapi import APIRouter, Depends, Request, status
 
 from app.base.servico import UsuarioLogado
-from app.db import obter_conexao
+from app.db import Conexao
 from app.modulos.configuracao.schemas import (
     ConfiguracaoResposta,
     ConfiguracaoSubstituir,
@@ -37,10 +36,10 @@ def _servico(conexao, usuario: UsuarioLogado, request: Request) -> ServicoConfig
 
 @router.get("/usuarios/{usuario_id}/configuracao", response_model=ConfiguracaoResposta)
 def obter_configuracao(
+    conexao: Conexao,
     usuario_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Configuração de atendimento do psicólogo."""
     return _servico(conexao, usuario, request).obter_configuracao(str(usuario_id))
@@ -48,11 +47,11 @@ def obter_configuracao(
 
 @router.put("/usuarios/{usuario_id}/configuracao", response_model=ConfiguracaoResposta)
 def substituir_configuracao(
+    conexao: Conexao,
     usuario_id: UUID,
     dados: ConfiguracaoSubstituir,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Substitui os quatro campos. Cria a configuração, se o psicólogo ainda não tiver."""
     return _servico(conexao, usuario, request).substituir_configuracao(str(usuario_id), dados)
@@ -65,10 +64,10 @@ def substituir_configuracao(
 
 @router.get("/usuarios/{usuario_id}/horarios", response_model=list[HorarioResposta])
 def listar_horarios(
+    conexao: Conexao,
     usuario_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Grade semanal do psicólogo, ordenada por dia e hora de início."""
     return _servico(conexao, usuario, request).listar_horarios(str(usuario_id))
@@ -80,11 +79,11 @@ def listar_horarios(
     status_code=status.HTTP_201_CREATED,
 )
 def criar_horario(
+    conexao: Conexao,
     usuario_id: UUID,
     dados: HorarioCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Cria um bloco na grade do psicólogo."""
     return _servico(conexao, usuario, request).criar_horario(str(usuario_id), dados)
@@ -92,11 +91,11 @@ def criar_horario(
 
 @router.patch("/horarios/{horario_id}", response_model=HorarioResposta)
 def alterar_horario(
+    conexao: Conexao,
     horario_id: UUID,
     dados: HorarioAlterar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Altera dia, início ou fim do bloco."""
     return _servico(conexao, usuario, request).alterar_horario(str(horario_id), dados)
@@ -104,10 +103,10 @@ def alterar_horario(
 
 @router.delete("/horarios/{horario_id}", status_code=status.HTTP_204_NO_CONTENT)
 def excluir_horario(
+    conexao: Conexao,
     horario_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Exclui o bloco de verdade. Agendamentos já marcados não são afetados."""
     _servico(conexao, usuario, request).excluir_horario(str(horario_id))

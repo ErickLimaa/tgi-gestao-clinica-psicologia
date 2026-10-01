@@ -8,11 +8,10 @@ from __future__ import annotations
 
 from uuid import UUID
 
-import psycopg
 from fastapi import APIRouter, Depends, Request, status
 
 from app.base.servico import UsuarioLogado
-from app.db import obter_conexao
+from app.db import Conexao
 from app.modulos.pacientes.schemas import (
     PacienteAlterar,
     PacienteCriar,
@@ -39,11 +38,11 @@ def _servico(conexao, usuario: UsuarioLogado, request: Request) -> ServicoPacien
 
 @router.get("/pacientes", response_model=list[PacienteResposta])
 def listar(
+    conexao: Conexao,
     request: Request,
     ativo: bool | None = None,
     busca: str | None = None,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Lista por nome. A busca procura pelo início do texto: se, sem ponto, traço
     e espaço, ela tiver só dígitos, procura no CPF; senão, no nome."""
@@ -52,10 +51,10 @@ def listar(
 
 @router.post("/pacientes", response_model=PacienteDetalhe, status_code=status.HTTP_201_CREATED)
 def criar(
+    conexao: Conexao,
     dados: PacienteCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Cria o paciente e, quando houver, os responsáveis, na mesma transação."""
     return _servico(conexao, usuario, request).criar(dados)
@@ -63,10 +62,10 @@ def criar(
 
 @router.get("/pacientes/{paciente_id}", response_model=PacienteDetalhe)
 def obter(
+    conexao: Conexao,
     paciente_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Detalhe do paciente, com os responsáveis."""
     return _servico(conexao, usuario, request).obter(str(paciente_id))
@@ -74,11 +73,11 @@ def obter(
 
 @router.patch("/pacientes/{paciente_id}", response_model=PacienteResposta)
 def alterar(
+    conexao: Conexao,
     paciente_id: UUID,
     dados: PacienteAlterar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Altera os dados cadastrais."""
     return _servico(conexao, usuario, request).alterar(str(paciente_id), dados)
@@ -86,10 +85,10 @@ def alterar(
 
 @router.post("/pacientes/{paciente_id}/desativar", response_model=PacienteResposta)
 def desativar(
+    conexao: Conexao,
     paciente_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Desativa o paciente. Ninguém é excluído de verdade."""
     return _servico(conexao, usuario, request).desativar(str(paciente_id))
@@ -97,10 +96,10 @@ def desativar(
 
 @router.post("/pacientes/{paciente_id}/reativar", response_model=PacienteResposta)
 def reativar(
+    conexao: Conexao,
     paciente_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Reativa um paciente desativado."""
     return _servico(conexao, usuario, request).reativar(str(paciente_id))
@@ -113,10 +112,10 @@ def reativar(
 
 @router.get("/pacientes/{paciente_id}/responsaveis", response_model=list[ResponsavelResposta])
 def listar_responsaveis(
+    conexao: Conexao,
     paciente_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Responsáveis legais do paciente."""
     return _servico(conexao, usuario, request).listar_responsaveis(str(paciente_id))
@@ -128,11 +127,11 @@ def listar_responsaveis(
     status_code=status.HTTP_201_CREATED,
 )
 def criar_responsavel(
+    conexao: Conexao,
     paciente_id: UUID,
     dados: ResponsavelCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Acrescenta um responsável legal ao paciente."""
     return _servico(conexao, usuario, request).criar_responsavel(str(paciente_id), dados)
@@ -140,11 +139,11 @@ def criar_responsavel(
 
 @router.patch("/responsaveis/{responsavel_id}", response_model=ResponsavelResposta)
 def alterar_responsavel(
+    conexao: Conexao,
     responsavel_id: UUID,
     dados: ResponsavelAlterar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Altera um responsável legal."""
     return _servico(conexao, usuario, request).alterar_responsavel(str(responsavel_id), dados)
@@ -152,10 +151,10 @@ def alterar_responsavel(
 
 @router.delete("/responsaveis/{responsavel_id}", status_code=status.HTTP_204_NO_CONTENT)
 def excluir_responsavel(
+    conexao: Conexao,
     responsavel_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Exclui o responsável de verdade. O último responsável de um menor não sai."""
     _servico(conexao, usuario, request).excluir_responsavel(str(responsavel_id))

@@ -11,6 +11,9 @@ htmlcov/
 .env
 .env.*
 !.env.example
+# Credenciais do cliente OAuth baixadas do Google Cloud (contêm o client secret)
+client_secret*.json
+google_oauth*.json
 
 # Editores e sistema operacional
 .vscode/*

@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ValidationInfo, field_validator
 
 from app import config as modulo_config
+from app.modulos.integracoes.schemas import SincronizacaoGoogle
 
 Modalidade = Literal["presencial", "online"]
 Status = Literal["agendado", "confirmado", "realizado", "cancelado", "falta"]
@@ -127,3 +128,6 @@ class AgendamentoResposta(BaseModel):
     grupo_recorrencia_id: UUID | None
     criado_em: datetime
     atualizado_em: datetime
+    # Resultado do envio ao Google (D-E10-7). Vem nas operações que mudam o
+    # Google: criar, série, alterar e cancelar. Nas demais, null.
+    google: SincronizacaoGoogle | None = None

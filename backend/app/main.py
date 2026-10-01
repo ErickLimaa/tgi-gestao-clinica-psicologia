@@ -1,6 +1,6 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 6: agendamentos e recorrência.
+Etapa 10: integração com o Google Calendar.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -19,11 +19,12 @@ from app.erros import ErroNegocio
 from app.modulos.agenda.router import router as router_agenda
 from app.modulos.auth.router import router as router_auth
 from app.modulos.configuracao.router import router as router_configuracao
+from app.modulos.integracoes.router import router as router_integracoes
 from app.modulos.pacientes.router import router as router_pacientes
 from app.modulos.usuarios.router import router as router_usuarios
 
 TITULO = "Sistema de Gestão para Clínicas de Psicologia"
-VERSAO = "0.6.0"
+VERSAO = "0.10.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -117,6 +118,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_configuracao)
     app.include_router(router_pacientes)
     app.include_router(router_agenda)
+    app.include_router(router_integracoes)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():

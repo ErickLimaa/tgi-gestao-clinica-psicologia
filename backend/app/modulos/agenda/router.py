@@ -1,7 +1,20 @@
 """Rotas da agenda.
 
-Apenas recebem a requisição e chamam o ServicoAgenda. Todas exigem login. Quem
-pode o quê é decidido no serviço, porque depende do agendamento.
+Apenas recebem a requisição e chamam os serviços. Todas exigem login. Quem
+pode o quê é decidido no ServicoAgenda, porque depende do agendamento.
+
+Nas rotas que mudam o Google (criar, série, alterar e cancelar), o router
+orquestra dois serviços, com um commit entre eles (D-E10-6):
+
+1. o ServicoAgenda grava no banco;
+2. efetivar() faz o commit, e a transação fica fechada;
+3. só então o ServicoIntegracaoGoogle chama o Google (regra 5 e D-E10-3);
+4. o agendamento é relido, porque a gravação do envio muda o atualizado_em
+   (D-E10-9), e a resposta leva o campo google.
+
+O commit da dependência da conexão acontece só depois de a função da rota
+terminar. Por isso ele não serve aqui: chamar o Google dentro da rota, sem o
+efetivar(), seria chamar antes do commit.
 """
 
 from __future__ import annotations
@@ -9,11 +22,11 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-import psycopg
+import httpx
 from fastapi import APIRouter, Depends, Request, status
 
 from app.base.servico import UsuarioLogado
-from app.db import obter_conexao
+from app.db import Conexao
 from app.modulos.agenda.schemas import (
     AgendamentoAlterar,
     AgendamentoCriar,
@@ -23,6 +36,8 @@ from app.modulos.agenda.schemas import (
     Status,
 )
 from app.modulos.agenda.servico import ServicoAgenda
+from app.modulos.integracoes.google import ClienteGoogle, obter_cliente_http
+from app.modulos.integracoes.servico import ServicoIntegracaoGoogle
 from app.seguranca.acesso import ip_da_requisicao, usuario_atual
 
 router = APIRouter(prefix="/api/agendamentos", tags=["agenda"])
@@ -32,8 +47,30 @@ def _servico(conexao, usuario: UsuarioLogado, request: Request) -> ServicoAgenda
     return ServicoAgenda(conexao, usuario, ip_da_requisicao(request))
 
 
+def _sincronizar(
+    agenda: ServicoAgenda,
+    http: httpx.Client,
+    agendamento_ids: list[str],
+    *,
+    psicologo_anterior_id: str | None = None,
+) -> list[dict]:
+    """Commit, envio ao Google e releitura. Devolve os agendamentos com o campo google."""
+    agenda.efetivar()
+    integracao = ServicoIntegracaoGoogle(
+        agenda.conexao, agenda.usuario, agenda.ip, google=ClienteGoogle.da_configuracao(http)
+    )
+    situacoes = integracao.sincronizar_agendamentos(
+        agendamento_ids, psicologo_anterior_id=psicologo_anterior_id
+    )
+    return [
+        {**agenda.obter(agendamento_id), "google": situacoes[agendamento_id]}
+        for agendamento_id in agendamento_ids
+    ]
+
+
 @router.get("", response_model=list[AgendamentoResposta])
 def listar(
+    conexao: Conexao,
     request: Request,
     psicologo_id: UUID | None = None,
     paciente_id: UUID | None = None,
@@ -41,7 +78,6 @@ def listar(
     de: datetime | None = None,
     ate: datetime | None = None,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Lista por início. O período é semiaberto: início a partir de `de` e antes de `ate`.
     Data e hora sem fuso são lidas no fuso da clínica."""
@@ -56,13 +92,17 @@ def listar(
 
 @router.post("", response_model=AgendamentoResposta, status_code=status.HTTP_201_CREATED)
 def criar(
+    conexao: Conexao,
     dados: AgendamentoCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
+    http: httpx.Client = Depends(obter_cliente_http),
 ):
-    """Cria um agendamento. Sem `fim`, usa a duração da configuração do psicólogo."""
-    return _servico(conexao, usuario, request).criar(dados)
+    """Cria um agendamento. Sem `fim`, usa a duração da configuração do psicólogo.
+    O campo `google` informa o envio ao Google Calendar."""
+    agenda = _servico(conexao, usuario, request)
+    criado = agenda.criar(dados)
+    return _sincronizar(agenda, http, [str(criado["id"])])[0]
 
 
 @router.post(
@@ -71,22 +111,26 @@ def criar(
     status_code=status.HTTP_201_CREATED,
 )
 def criar_serie(
+    conexao: Conexao,
     dados: SerieCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
+    http: httpx.Client = Depends(obter_cliente_http),
 ):
     """Cria uma série semanal ou quinzenal. Se alguma data tiver problema, nenhuma é
-    gravada, e a resposta lista cada data com o motivo."""
-    return _servico(conexao, usuario, request).criar_serie(dados)
+    gravada, e a resposta lista cada data com o motivo. Cada ocorrência vira um evento
+    avulso no Google."""
+    agenda = _servico(conexao, usuario, request)
+    criados = agenda.criar_serie(dados)
+    return _sincronizar(agenda, http, [str(criado["id"]) for criado in criados])
 
 
 @router.get("/{agendamento_id}", response_model=AgendamentoResposta)
 def obter(
+    conexao: Conexao,
     agendamento_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Detalhe do agendamento."""
     return _servico(conexao, usuario, request).obter(str(agendamento_id))
@@ -94,56 +138,66 @@ def obter(
 
 @router.patch("/{agendamento_id}", response_model=AgendamentoResposta)
 def alterar(
+    conexao: Conexao,
     agendamento_id: UUID,
     dados: AgendamentoAlterar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
+    http: httpx.Client = Depends(obter_cliente_http),
 ):
     """Altera horário, modalidade, paciente ou psicólogo."""
-    return _servico(conexao, usuario, request).alterar(str(agendamento_id), dados)
+    agenda = _servico(conexao, usuario, request)
+    alterado, psicologo_anterior_id = agenda.alterar(str(agendamento_id), dados)
+    trocou = psicologo_anterior_id != str(alterado["psicologo_id"])
+    return _sincronizar(
+        agenda, http, [str(agendamento_id)],
+        psicologo_anterior_id=psicologo_anterior_id if trocou else None,
+    )[0]
 
 
 @router.post("/{agendamento_id}/confirmar", response_model=AgendamentoResposta)
 def confirmar(
+    conexao: Conexao,
     agendamento_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
-    """Confirma o agendamento."""
+    """Confirma o agendamento. Nada muda no Google."""
     return _servico(conexao, usuario, request).confirmar(str(agendamento_id))
 
 
 @router.post("/{agendamento_id}/cancelar", response_model=AgendamentoResposta)
 def cancelar(
+    conexao: Conexao,
     agendamento_id: UUID,
     dados: CancelamentoCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
+    http: httpx.Client = Depends(obter_cliente_http),
 ):
-    """Cancela. Pelo paciente, só o psicólogo do atendimento."""
-    return _servico(conexao, usuario, request).cancelar(str(agendamento_id), dados.origem)
+    """Cancela. Pelo paciente, só o psicólogo do atendimento. O evento sai do Google."""
+    agenda = _servico(conexao, usuario, request)
+    agenda.cancelar(str(agendamento_id), dados.origem)
+    return _sincronizar(agenda, http, [str(agendamento_id)])[0]
 
 
 @router.post("/{agendamento_id}/realizado", response_model=AgendamentoResposta)
 def marcar_realizado(
+    conexao: Conexao,
     agendamento_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
-    """Marca o atendimento como realizado. Só o psicólogo do atendimento."""
+    """Marca o atendimento como realizado. Só o psicólogo do atendimento. Nada muda no Google."""
     return _servico(conexao, usuario, request).marcar_realizado(str(agendamento_id))
 
 
 @router.post("/{agendamento_id}/falta", response_model=AgendamentoResposta)
 def marcar_falta(
+    conexao: Conexao,
     agendamento_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
-    """Marca falta do paciente. Só o psicólogo do atendimento."""
+    """Marca falta do paciente. Só o psicólogo do atendimento. Nada muda no Google."""
     return _servico(conexao, usuario, request).marcar_falta(str(agendamento_id))

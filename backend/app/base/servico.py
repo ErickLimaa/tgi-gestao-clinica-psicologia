@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import psycopg
 
 from app.erros import AcessoNegado, NaoAutenticado
+from app.erros_banco import traduzir_erro
 from app.modulos.auditoria.repositorio import RepositorioAuditoria
 
 
@@ -67,6 +68,24 @@ class ServicoBase:
         if not usuario.acesso_administrativo:
             raise AcessoNegado("Esta operação exige acesso administrativo.")
         return usuario
+
+    # ------------------------------------------------------------------
+    # Transação
+    # ------------------------------------------------------------------
+
+    def efetivar(self) -> None:
+        """Faz o commit da transação em andamento.
+
+        Normalmente o commit fica com a dependência da conexão, no fim da
+        requisição. Este método existe para a regra 5: antes de chamar um
+        serviço externo, como o Google, a transação precisa estar efetivada e
+        fechada. O commit da dependência, depois, não tem nada a fazer.
+        """
+        try:
+            self.conexao.commit()
+        except psycopg.Error as erro:
+            self.conexao.rollback()
+            raise traduzir_erro(erro) from erro
 
     # ------------------------------------------------------------------
     # Auditoria

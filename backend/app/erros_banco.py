@@ -91,6 +91,10 @@ MENSAGENS_POR_RESTRICAO: dict[str, tuple[type[ErroNegocio], str]] = {
         RegraViolada,
         "Paciente ativo não pode ter data de inativação, e paciente inativo precisa ter.",
     ),
+    "ck_integracao_google_textos": (
+        RegraViolada,
+        "O identificador da agenda do Google não pode ficar em branco.",
+    ),
     "ck_agendamento_periodo": (RegraViolada, "O fim do atendimento deve ser depois do início."),
     "ck_agendamento_modalidade": (
         RegraViolada,

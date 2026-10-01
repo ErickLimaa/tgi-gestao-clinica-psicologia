@@ -1,8 +1,11 @@
 # Dependências de execução do backend.
 # Instale com: pip install -r requirements.txt
-fastapi
+fastapi>=0.121     # 0.121 é a primeira com Depends(scope="function"): sem ela o commit
+                   # voltaria a acontecer depois da resposta montada (D-E10-5)
 uvicorn
 psycopg[binary]    # driver do PostgreSQL, com SQL explícito (decisão D1)
 tzdata             # base de fusos horários, necessária no Windows
 argon2-cffi        # hash de senha com Argon2id
 PyJWT              # token de acesso (JWT)
+httpx              # chamadas ao Google, sem o SDK do Google (D-E10-1)
+cryptography       # Fernet: refresh token do Google e, na Etapa 7, dados clínicos

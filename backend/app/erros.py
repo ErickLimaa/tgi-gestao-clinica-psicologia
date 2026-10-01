@@ -62,3 +62,9 @@ class BancoIndisponivel(ErroNegocio):
     """Não foi possível falar com o banco de dados (503)."""
 
     status_http = 503
+
+
+class ServicoIndisponivel(ErroNegocio):
+    """Um serviço externo, como o Google, não está configurado ou não respondeu (503)."""
+
+    status_http = 503

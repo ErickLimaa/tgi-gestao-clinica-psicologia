@@ -149,6 +149,8 @@ def test_configuracao_aceita_producao():
             "AMBIENTE": "producao",
             "DATABASE_URL": "postgresql://exemplo/banco",
             "JWT_SEGREDO": "exemplo",
+            # Obrigatória em produção desde a Etapa 10: 32 bytes em base64
+            "CHAVES_CRIPTOGRAFIA": "A" * 43 + "=",
         }
     )
 

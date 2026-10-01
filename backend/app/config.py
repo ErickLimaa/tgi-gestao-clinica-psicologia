@@ -7,6 +7,8 @@ sem sobrescrever variáveis que já estejam definidas no sistema.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 import os
 import secrets
@@ -25,6 +27,10 @@ PADROES = {
     "JWT_SEGREDO": "",
     "JWT_EXPIRACAO_MINUTOS": "60",
     "VALIDAR_DIGITO_CPF": "false",
+    "GOOGLE_CLIENT_ID": "",
+    "GOOGLE_CLIENT_SECRET": "",
+    "GOOGLE_REDIRECT_URI": "http://localhost:8000/api/integracoes/google/callback",
+    "CHAVES_CRIPTOGRAFIA": "",
 }
 
 log = logging.getLogger(__name__)
@@ -65,6 +71,13 @@ class Config:
     # Liga a conferência do dígito verificador do CPF (D-E5-4). Desligada, vale
     # só a regra do banco, de 11 dígitos, o que permite usar CPFs inventados.
     validar_digito_cpf: bool = False
+    # Cliente OAuth do Google (Etapa 10). Sem os dois, a integração fica
+    # desligada, e o resto do sistema funciona normalmente.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = PADROES["GOOGLE_REDIRECT_URI"]
+    # Chaves Fernet. A primeira cifra; todas decifram. Nunca geradas aqui.
+    chaves_criptografia: tuple[str, ...] = ()
 
     @property
     def em_desenvolvimento(self) -> bool:
@@ -79,10 +92,22 @@ class Config:
     def tem_banco(self) -> bool:
         return bool(self.database_url)
 
+    @property
+    def google_configurado(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
 
 def _texto(variaveis: dict[str, str], nome: str) -> str:
     valor = variaveis.get(nome, PADROES[nome]).strip()
     return valor or PADROES[nome]
+
+
+def _chave_fernet_valida(chave: str) -> bool:
+    """Chave Fernet: 32 bytes em base64 seguro para URL. Só confere o formato."""
+    try:
+        return len(base64.urlsafe_b64decode(chave.encode("ascii"))) == 32
+    except (binascii.Error, ValueError, UnicodeEncodeError):
+        return False
 
 
 def carregar(variaveis: dict[str, str] | None = None) -> Config:
@@ -149,6 +174,23 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
     if texto_cpf not in ("true", "false"):
         raise ValueError(f"VALIDAR_DIGITO_CPF inválido: {texto_cpf!r}. Use true ou false.")
 
+    # Diferente do JWT_SEGREDO, a chave de criptografia NUNCA é gerada aqui. Um
+    # token de login perdido só obriga a entrar de novo; um dado cifrado com
+    # uma chave perdida fica ilegível para sempre. Sem chave, a aplicação sobe
+    # em desenvolvimento, e cifrar ou decifrar falha com erro de configuração.
+    chaves_criptografia = tuple(
+        parte.strip() for parte in _texto(variaveis, "CHAVES_CRIPTOGRAFIA").split(",")
+        if parte.strip()
+    )
+    if ambiente == "producao" and not chaves_criptografia:
+        raise ValueError("CHAVES_CRIPTOGRAFIA é obrigatória quando AMBIENTE=producao.")
+    for posicao, chave in enumerate(chaves_criptografia, start=1):
+        if not _chave_fernet_valida(chave):
+            raise ValueError(
+                f"CHAVES_CRIPTOGRAFIA inválida: a chave {posicao} não é uma chave Fernet. "
+                "Gere uma com o comando indicado no .env.example."
+            )
+
     return Config(
         ambiente=ambiente,
         fuso_horario=fuso_horario,
@@ -158,6 +200,10 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
         jwt_segredo=jwt_segredo,
         jwt_expiracao_minutos=jwt_expiracao_minutos,
         validar_digito_cpf=texto_cpf == "true",
+        google_client_id=_texto(variaveis, "GOOGLE_CLIENT_ID"),
+        google_client_secret=_texto(variaveis, "GOOGLE_CLIENT_SECRET"),
+        google_redirect_uri=_texto(variaveis, "GOOGLE_REDIRECT_URI"),
+        chaves_criptografia=chaves_criptografia,
     )
 
 

@@ -235,7 +235,12 @@ class ServicoAgenda(ServicoBase):
     # Edição
     # ------------------------------------------------------------------
 
-    def alterar(self, agendamento_id: str, dados: AgendamentoAlterar) -> Linha:
+    def alterar(self, agendamento_id: str, dados: AgendamentoAlterar) -> tuple[Linha, str]:
+        """Devolve o agendamento alterado e o psicólogo que ele tinha antes.
+
+        O psicólogo anterior serve à sincronização com o Google: numa troca, o
+        evento sai da agenda dele, e o modelo não guarda em qual agenda está.
+        """
         self.exigir_autenticacao()
         atual = self._buscar_ou_404(agendamento_id)
         self._exigir_escrita_na_agenda(str(atual["psicologo_id"]))
@@ -282,7 +287,7 @@ class ServicoAgenda(ServicoBase):
         if alterado is None:
             raise Conflito(MENSAGEM_SIMULTANEO)
         self.registrar_auditoria("editar", ENTIDADE, agendamento_id)
-        return alterado
+        return alterado, str(atual["psicologo_id"])
 
     # ------------------------------------------------------------------
     # Transições de status (V8)

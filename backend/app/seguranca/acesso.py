@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import ipaddress
 
-import psycopg
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.base.servico import UsuarioLogado
-from app.db import obter_conexao
+from app.db import Conexao
 from app.erros import AcessoNegado, NaoAutenticado
 from app.modulos.usuarios.repositorio import RepositorioUsuario
 from app.seguranca.token import MENSAGEM_TOKEN_INVALIDO, ler_token
@@ -42,8 +41,8 @@ def ip_da_requisicao(request: Request) -> str | None:
 
 
 def usuario_atual(
+    conexao: Conexao,
     credenciais: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ) -> UsuarioLogado:
     """Valida o token, carrega o usuário e confere se ele continua ativo."""
     if credenciais is None or credenciais.scheme.lower() != "bearer":

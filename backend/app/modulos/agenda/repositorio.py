@@ -14,10 +14,10 @@ from datetime import datetime
 
 from app.base.repositorio import Linha, RepositorioBase
 
-# google_event_id e google_sincronizado_em ficam de fora: são da Etapa 10
 COLUNAS = (
     "id, paciente_id, psicologo_id, inicio, fim, modalidade, status, cancelado_em, "
-    "origem_cancelamento, grupo_recorrencia_id, criado_em, atualizado_em"
+    "origem_cancelamento, grupo_recorrencia_id, google_event_id, google_sincronizado_em, "
+    "criado_em, atualizado_em"
 )
 
 SQL_BUSCAR_POR_ID = f"SELECT {COLUNAS} FROM agendamento WHERE id = %s"
@@ -88,6 +88,55 @@ SQL_CONTAR_FUTUROS_EM_ABERTO = """
      WHERE paciente_id = %s
        AND inicio > now()
        AND status IN ('agendado', 'confirmado')
+"""
+
+# --------------------------------------------------------------------------
+# Sincronização com o Google (Etapa 10)
+# --------------------------------------------------------------------------
+
+# Os dois campos recebem o MESMO now() do banco, no mesmo comando (D-E10-9). Se
+# um viesse do relógio do Python e o outro do banco, sobraria uma diferença de
+# microssegundos, e o agendamento ficaria pendente para sempre. O WHERE com
+# atualizado_em impede de marcar como enviado um agendamento que mudou durante
+# o envio: nesse caso nada é gravado, e ele continua pendente.
+SQL_MARCAR_SINCRONIZADO = f"""
+    UPDATE agendamento
+       SET google_event_id = %s, google_sincronizado_em = now(), atualizado_em = now()
+     WHERE id = %s AND atualizado_em = %s
+    RETURNING {COLUNAS}
+"""
+
+# Pendente: futuro, em aberto e alterado depois do último envio (ou nunca
+# enviado); ou cancelado com evento ainda no Google, pendente de exclusão.
+SQL_PENDENTES_DO_PSICOLOGO = f"""
+    SELECT {COLUNAS}
+      FROM agendamento
+     WHERE psicologo_id = %s
+       AND (
+             (inicio > now()
+              AND status IN ('agendado', 'confirmado')
+              AND (google_sincronizado_em IS NULL OR google_sincronizado_em < atualizado_em))
+          OR (status = 'cancelado' AND google_event_id IS NOT NULL)
+           )
+     ORDER BY inicio
+"""
+
+SQL_FUTUROS_EM_ABERTO_DO_PSICOLOGO = f"""
+    SELECT {COLUNAS}
+      FROM agendamento
+     WHERE psicologo_id = %s
+       AND inicio > now()
+       AND status IN ('agendado', 'confirmado')
+     ORDER BY inicio
+"""
+
+# Usado quando a agenda dedicada foi apagada no Google e outra foi criada: os
+# eventos antigos não existem mais, e tudo precisa ser enviado de novo.
+SQL_LIMPAR_SINCRONIZACAO_DO_PSICOLOGO = """
+    UPDATE agendamento
+       SET google_event_id = NULL, google_sincronizado_em = NULL, atualizado_em = now()
+     WHERE psicologo_id = %s
+       AND (google_event_id IS NOT NULL OR google_sincronizado_em IS NOT NULL)
 """
 
 SQL_PRONTUARIO_ENCERRADO = """
@@ -170,6 +219,23 @@ class RepositorioAgendamento(RepositorioBase):
     ) -> list[Linha]:
         """Agendamentos não cancelados do psicólogo que tocam o período [inicio, fim)."""
         return self._buscar_varios(SQL_OCUPADOS_NO_PERIODO, (psicologo_id, inicio, fim))
+
+    def marcar_sincronizado(
+        self, agendamento_id: str, atualizado_em: datetime, google_event_id: str | None
+    ) -> Linha | None:
+        """Grava o envio ao Google. None se o agendamento mudou durante o envio."""
+        return self._executar_retornando(
+            SQL_MARCAR_SINCRONIZADO, (google_event_id, agendamento_id, atualizado_em)
+        )
+
+    def pendentes_do_psicologo(self, psicologo_id: str) -> list[Linha]:
+        return self._buscar_varios(SQL_PENDENTES_DO_PSICOLOGO, (psicologo_id,))
+
+    def futuros_em_aberto_do_psicologo(self, psicologo_id: str) -> list[Linha]:
+        return self._buscar_varios(SQL_FUTUROS_EM_ABERTO_DO_PSICOLOGO, (psicologo_id,))
+
+    def limpar_sincronizacao_do_psicologo(self, psicologo_id: str) -> int:
+        return self._executar(SQL_LIMPAR_SINCRONIZACAO_DO_PSICOLOGO, (psicologo_id,))
 
     def contar_agendamentos_futuros_em_aberto(self, paciente_id: str) -> int:
         """Agendamentos com início no futuro e status agendado ou confirmado (D-E5-3)."""

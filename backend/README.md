@@ -3,11 +3,11 @@
 API em Python com FastAPI e PostgreSQL, desenvolvida por etapas.
 As decisões de arquitetura e as regras de negócio estão em `docs/PLANO_BACKEND.md`.
 
-**Etapa atual: 6 (agendamentos e recorrência).** Já existem conexão, transação, tradução
-dos erros do PostgreSQL, gravação da auditoria, login com JWT, gestão de usuários com as
-permissões por perfil, a configuração de atendimento e a grade semanal de cada psicólogo,
-o cadastro de pacientes com seus responsáveis legais e a agenda, com séries semanais e
-quinzenais e as transições de status.
+**Etapa atual: 10 (Google Calendar).** Já existem conexão, transação, tradução dos erros
+do PostgreSQL, gravação da auditoria, login com JWT, gestão de usuários com as permissões
+por perfil, a configuração de atendimento e a grade semanal de cada psicólogo, o cadastro
+de pacientes com seus responsáveis legais, a agenda, com séries semanais e quinzenais e as
+transições de status, e o envio da agenda de cada psicólogo para o Google Calendar dele.
 
 ## Requisitos
 
@@ -95,6 +95,11 @@ valor padrão. O arquivo `.env.example` lista todas.
 | `DB_SCHEMA` | vazio | Schema usado pela aplicação. Vazio significa o padrão (`public`) |
 | `JWT_SEGREDO` | vazio | Chave que assina os tokens. Obrigatória quando `AMBIENTE=producao`. Em desenvolvimento, se ficar vazia, a API gera uma chave a cada início, e os tokens anteriores deixam de valer |
 | `JWT_EXPIRACAO_MINUTOS` | `60` | Validade do token, em minutos. Precisa ser maior que zero |
+| `VALIDAR_DIGITO_CPF` | `false` | `true` confere o dígito verificador do CPF |
+| `CHAVES_CRIPTOGRAFIA` | vazio | Chaves Fernet, separadas por vírgula; a primeira cifra. **Nunca gerada automaticamente**: perdê-la torna ilegível o que foi cifrado com ela. Obrigatória quando `AMBIENTE=producao` |
+| `GOOGLE_CLIENT_ID` | vazio | Cliente OAuth do Google Cloud. Sem ele, a integração fica desligada e o resto funciona |
+| `GOOGLE_CLIENT_SECRET` | vazio | Segredo do mesmo cliente. Nunca vai para o repositório |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/integracoes/google/callback` | Idêntico ao cadastrado no Google Cloud |
 
 Copie o `.env.example` para `.env` e preencha a senha do banco. O `.env` fica fora do
 repositório, e o `.env.example` guarda só o modelo.
@@ -126,6 +131,77 @@ comentada no `.env.example`. Os testes criam e apagam o próprio schema, então 
 preciso rodar o script do banco antes. Não é exigência: o banco do alwaysdata continua
 sendo a referência.
 
+## Teste manual do Google Calendar
+
+A suíte de testes nunca chama o Google: ela usa um Google simulado. O teste de verdade é
+este, feito à mão, com uma conta Google cadastrada como usuária de teste.
+
+**1. No Google Cloud Console** (uma vez só):
+
+1. Crie um projeto, ou use o do grupo.
+2. Em "APIs e serviços", ative a **Google Calendar API**.
+3. Em "Tela de consentimento OAuth", escolha o tipo **Externo**, deixe em modo de teste e,
+   em "Usuários de teste", acrescente a conta Google que vai conectar.
+4. Em "Acesso a dados", acrescente o escopo
+   `https://www.googleapis.com/auth/calendar.app.created`. É o único que o sistema pede:
+   ele só dá acesso às agendas criadas pelo próprio sistema.
+5. Em "Credenciais", crie um **ID do cliente OAuth** do tipo **Aplicativo da Web**, com o
+   URI de redirecionamento autorizado
+   `http://localhost:8000/api/integracoes/google/callback`, exatamente assim.
+
+**2. No `backend/.env`**, acrescente:
+
+```
+GOOGLE_CLIENT_ID=<ID do cliente>
+GOOGLE_CLIENT_SECRET=<chave secreta do cliente>
+CHAVES_CRIPTOGRAFIA=<gerada com o comando abaixo>
+JWT_SEGREDO=<um texto longo e fixo>
+```
+
+```powershell
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+O `JWT_SEGREDO` precisa ser fixo neste teste: se ficar em branco, a API gera outro a cada
+reinício, e o link de autorização deixa de valer.
+
+**3. Suba a API** na porta 8000, a mesma do URI de redirecionamento:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+**4. Conecte**, pelo `http://localhost:8000/docs`:
+
+1. Entre com um psicólogo que tenha grade de horários (`POST /api/auth/login`) e use o
+   token no botão **Authorize**.
+2. Chame `GET /api/integracoes/google/autorizar` e copie a `url` da resposta.
+3. Abra a URL no navegador, escolha a conta de teste, passe pelo aviso de app não
+   verificado ("Continuar") e autorize. O link vale 10 minutos.
+4. O navegador volta para `/api/integracoes/google/callback` e mostra
+   `{"conectada": true, "enviados": N, "falhas": 0}`, com N igual ao número de
+   agendamentos futuros em aberto desse psicólogo.
+5. No Google Calendar, a agenda **"Clínica - Atendimentos"** aparece na lista da esquerda.
+
+**5. Confira cada mudança** no Google Calendar, recarregando a página a cada passo:
+
+| Ação no `/docs` | O que deve aparecer no Google |
+|---|---|
+| `POST /api/agendamentos` dentro da grade | evento "Atendimento (presencial)" no horário; a resposta traz `"google": {"situacao": "sincronizado"}` |
+| Abrir o evento no Google | só título e horário: sem nome do paciente, sem descrição, sem convidados |
+| `PATCH /api/agendamentos/{id}` com outro `inicio` | o evento muda de horário |
+| `PATCH` com `"modalidade": "online"` | o título vira "Atendimento (online)" |
+| `POST /api/agendamentos/recorrentes` | um evento por data da série |
+| `POST /api/agendamentos/{id}/cancelar` | o evento some |
+| `POST /api/agendamentos/{id}/confirmar` | nada muda |
+| `GET /api/integracoes/google` | `conectada: true` e `pendentes: 0` |
+| `POST /api/integracoes/google/desconectar` | nada some do Google; o sistema para de enviar, e os próximos agendamentos vêm com `"situacao": "sem_integracao"` |
+
+**Opcional, falha de verdade:** com a integração conectada, remova o acesso do app em
+`https://myaccount.google.com/permissions` e crie um agendamento. Ele é gravado, a
+resposta traz `"situacao": "falhou"` pedindo para conectar de novo, e o
+`GET /api/integracoes/google` passa a mostrar `conectada: false`.
+
 ## Estrutura
 
 ```
@@ -138,12 +214,13 @@ backend/
 │   ├── db.py          # conexão e transação
 │   ├── criar_admin.py # comando que cria o primeiro usuário
 │   ├── base/          # RepositorioBase e ServicoBase, herdados por todos
-│   ├── seguranca/     # senha (Argon2id), token (JWT) e usuário logado
+│   ├── seguranca/     # senha (Argon2id), token (JWT), usuário logado e criptografia (Fernet)
 │   └── modulos/       # um repositório por tabela e um serviço por módulo
 │       ├── agenda/    # agendamentos, séries recorrentes e transições de status
 │       ├── auditoria/ # gravação do log de auditoria
 │       ├── auth/      # login
 │       ├── configuracao/ # configuração de atendimento e grade de horários
+│       ├── integracoes/  # Google Calendar: OAuth, agenda dedicada e envio dos eventos
 │       ├── pacientes/ # pacientes e responsáveis legais
 │       └── usuarios/  # gestão de usuários
 ├── sql/

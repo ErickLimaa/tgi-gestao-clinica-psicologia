@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from uuid import UUID
 
-import psycopg
 from fastapi import APIRouter, Depends, Request, status
 
 from app.base.servico import UsuarioLogado
-from app.db import obter_conexao
+from app.db import Conexao
 from app.modulos.usuarios.schemas import (
     Perfil,
     RedefinicaoDeSenha,
@@ -34,9 +33,9 @@ def _servico(conexao, usuario: UsuarioLogado, request: Request) -> ServicoUsuari
 
 @router.get("/eu", response_model=UsuarioResposta)
 def obter_proprio(
+    conexao: Conexao,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Dados do usuário logado."""
     return _servico(conexao, usuario, request).obter_proprio()
@@ -44,10 +43,10 @@ def obter_proprio(
 
 @router.post("/eu/senha", status_code=status.HTTP_204_NO_CONTENT)
 def trocar_propria_senha(
+    conexao: Conexao,
     dados: TrocaDeSenha,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Troca a própria senha, informando a senha atual."""
     _servico(conexao, usuario, request).trocar_propria_senha(dados.senha_atual, dados.senha_nova)
@@ -60,11 +59,11 @@ def trocar_propria_senha(
 
 @router.get("", response_model=list[UsuarioResposta])
 def listar(
+    conexao: Conexao,
     request: Request,
     ativo: bool | None = None,
     perfil: Perfil | None = None,
     usuario: UsuarioLogado = Depends(usuario_administrativo),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Lista os usuários, com filtro opcional por ativo e por perfil."""
     return _servico(conexao, usuario, request).listar(ativo=ativo, perfil=perfil)
@@ -72,10 +71,10 @@ def listar(
 
 @router.post("", response_model=UsuarioResposta, status_code=status.HTTP_201_CREATED)
 def criar(
+    conexao: Conexao,
     dados: UsuarioCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_administrativo),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Cria um usuário."""
     return _servico(conexao, usuario, request).criar(dados)
@@ -83,10 +82,10 @@ def criar(
 
 @router.get("/{usuario_id}", response_model=UsuarioResposta)
 def obter(
+    conexao: Conexao,
     usuario_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_administrativo),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Detalhe de um usuário."""
     return _servico(conexao, usuario, request).obter(str(usuario_id))
@@ -94,11 +93,11 @@ def obter(
 
 @router.patch("/{usuario_id}", response_model=UsuarioResposta)
 def alterar(
+    conexao: Conexao,
     usuario_id: UUID,
     dados: UsuarioAlterar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_administrativo),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Altera nome, e-mail, perfil, CRP e acesso administrativo."""
     return _servico(conexao, usuario, request).alterar(str(usuario_id), dados)
@@ -106,10 +105,10 @@ def alterar(
 
 @router.post("/{usuario_id}/desativar", response_model=UsuarioResposta)
 def desativar(
+    conexao: Conexao,
     usuario_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_administrativo),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Desativa o usuário. Ninguém é excluído de verdade."""
     return _servico(conexao, usuario, request).desativar(str(usuario_id))
@@ -117,10 +116,10 @@ def desativar(
 
 @router.post("/{usuario_id}/reativar", response_model=UsuarioResposta)
 def reativar(
+    conexao: Conexao,
     usuario_id: UUID,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_administrativo),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Reativa um usuário desativado."""
     return _servico(conexao, usuario, request).reativar(str(usuario_id))
@@ -128,11 +127,11 @@ def reativar(
 
 @router.post("/{usuario_id}/senha", status_code=status.HTTP_204_NO_CONTENT)
 def redefinir_senha(
+    conexao: Conexao,
     usuario_id: UUID,
     dados: RedefinicaoDeSenha,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_administrativo),
-    conexao: psycopg.Connection = Depends(obter_conexao),
 ):
     """Redefine a senha de alguém, sem pedir a senha atual."""
     _servico(conexao, usuario, request).redefinir_senha(str(usuario_id), dados.senha_nova)

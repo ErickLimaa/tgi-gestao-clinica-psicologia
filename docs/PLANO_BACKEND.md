@@ -33,7 +33,7 @@ Todo o documento usa quatro marcações:
 | D3 | **Síncrono**: rotas `def`, conexão síncrona do `psycopg` e cliente síncrono do `httpx`. A menção a "assíncrono" no artigo descreve um recurso do FastAPI, não uma exigência do sistema, então o artigo não precisa mudar. |
 | D4 | **Python 3.13** (era 3.12; mudado em 24/09, é a versão instalada e os testes da Etapa 1 passaram nela) |
 | Bibliotecas aprovadas | B1 `uvicorn`, B2 `psycopg`, B5 `argon2-cffi`, B9 `cryptography`, B10 `pytest`, B11 `httpx` |
-| Bibliotecas aprovadas depois | B8 `tzdata` (24/09): sem ela o `zoneinfo` não encontra `America/Sao_Paulo` no Windows, e os testes da Etapa 1 falhavam |
+| Bibliotecas aprovadas depois | B8 `tzdata` (24/09): sem ela o `zoneinfo` não encontra `America/Sao_Paulo` no Windows, e os testes da Etapa 1 falhavam. B9 `cryptography` entrou no `requirements.txt` na Etapa 10 (30/09), e o `httpx` passou a ser dependência de execução, não só de teste. O `requirements.txt` exige `fastapi>=0.121` (D-E10-5). |
 | Bibliotecas não adicionadas | B3 `psycopg-pool` e B7 `pydantic-settings` ficam fora por enquanto. Se surgir necessidade real, apresento a justificativa antes. |
 | Arquitetura | Orientada a objetos, com **serviço mais repositório** por módulo: um repositório por tabela (15) e um serviço por módulo (10), todos herdando de `RepositorioBase` e `ServicoBase` |
 | Testes com banco | **Schema temporário** no banco do alwaysdata. A conexão local fica comentada no `.env.example` |
@@ -41,6 +41,7 @@ Todo o documento usa quatro marcações:
 | Etapa 4 | Concluída em 28/09: módulo `configuracao` (configuração de atendimento e grade de horários), 156 testes aprovados no total. Especificação em `docs/ETAPA4.md`. Seguem em aberto: teto da duração da sessão, limite de blocos e checagem de a sessão caber no bloco (provável Etapa 6). |
 | Etapa 5 | Concluída em 28/09: módulo `pacientes` (paciente e responsável legal), 235 testes aprovados no total. Especificação em `docs/ETAPA5.md`. Seguem em aberto: quem pode desativar paciente, obrigatoriedade de `autorizacao_atendimento_em` e limites de idade. |
 | Etapa 6 | Concluída em 29/09: módulo `agenda` (agendamento, série recorrente e transições), 323 testes aprovados no total no banco local (88 novos). Especificação em `docs/ETAPA6.md`. Comportamentos de implementação: na edição, se só o início vier, o fim acompanha, mantendo a duração; psicólogo sem configuração precisa informar o fim (422). A colisão entre ocorrências da mesma série é inalcançável pela API, porque a D-E6-1 prende o atendimento a um dia e o passo é de 7 ou 14 dias, então ela é testada direto na função. |
+| Etapa 10 | Concluída em 30/09: módulo `integracoes` (Google Calendar), `app/seguranca/cripto.py` e a correção do momento do commit (D-E10-5), 380 testes aprovados no total no banco local (57 novos). Especificação em `docs/ETAPA10.md`. Cada proteção central foi conferida retirando-a por um momento: sem os `efetivar()`, sem o `scope="function"`, com relógios diferentes na gravação do envio e com o `ler_token` aceitando `finalidade`, o teste correspondente falha. |
 | Ordem de execução | A numeração das etapas não muda. A partir da 5, a ordem é: **5, 6, 10, 7, 9, 8, 11, 12, 13**. O Google Calendar (10) foi antecipado para logo depois da agenda (6), porque depende de autorização em serviço externo. |
 | Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
 
@@ -79,6 +80,18 @@ Todo o documento usa quatro marcações:
 | D-E6-7 | Acesso administrativo dá poder administrativo, nunca clínico: o psicólogo com `acesso_administrativo` faz na agenda de qualquer psicólogo o que a secretária faz, mas `realizado`, `falta` e cancelamento pelo paciente são só do psicólogo do atendimento. |
 | D-E6-8 | Filtros `de` e `ate` são data e hora, semiabertos (`inicio >= de` e `inicio < ate`), lidos no fuso da clínica quando vêm sem fuso. |
 | Dependência entre módulos | Um módulo importa o repositório de outro, nunca o serviço. `contar_agendamentos_futuros_em_aberto` mudou do `RepositorioPaciente` para o `RepositorioAgendamento`. |
+| D-E10-1 | Google chamado com `httpx` direto, sem SDK. Todo envio passa por `integracoes/google.py`, que recebe o `httpx.Client` de fora; nos testes, `httpx.MockTransport`. |
+| D-E10-2 | Agenda dedicada "Clínica - Atendimentos", fuso `America/Sao_Paulo`, escopo `calendar.app.created`. |
+| D-E10-3 | Sincronização só de ida, logo após o commit, na mesma requisição. Evento sem dado do paciente. Falha do Google não desfaz o agendamento. |
+| D-E10-4 | Ao conectar, os agendamentos futuros em aberto do psicólogo são enviados. |
+| D-E10-5 | Conexão das rotas com `scope="function"`, pelo apelido `Conexao` do `db.py`. Antes, com o FastAPI 0.141, o commit rodava depois de a resposta ser montada, e um commit que falhasse respondia 200 (medido em 30/09). Teste de regressão incluído. |
+| D-E10-6 | O router pode orquestrar dois serviços com um commit entre eles. Um serviço continua sem importar outro serviço. |
+| D-E10-7 | Campo `google` com `situacao`: `sincronizado`, `falhou` ou `sem_integracao`, e `null` quando a operação não mexe no Google. |
+| D-E10-8 | Rotas da integração sem o Google configurado: 503 (`ServicoIndisponivel`). |
+| D-E10-9 | Gravação do envio com `WHERE atualizado_em` e o mesmo `now()` nos dois campos; resposta relida depois da sincronização. |
+| D-E10-10 | Agendamento que vira `falta` mantém o evento no Google. Só o cancelamento o tira. |
+| D-E10-11 | A primeira conexão envia só os agendamentos futuros em aberto, nunca os passados. |
+| D-E10-12 | O administrador não vê o estado da integração de outros psicólogos; cada um vê só o próprio. |
 
 **Resolvido na Etapa 6:** a corrida entre desativar o paciente e agendar. A criação e a edição leem o paciente com `FOR SHARE`, que conflita com o `FOR UPDATE` da desativação. O mesmo vale para o psicólogo em `usuario`, contra as escritas na grade. Os dois testes de concorrência falham quando o bloqueio correspondente é retirado.
 
@@ -92,6 +105,14 @@ Todo o documento usa quatro marcações:
 - Voltar nas transições `realizado`, `falta` e cancelamento pelo paciente para gravar a cobrança, ou a decisão de não cobrar (V1), na mesma transação.
 - Faltas e cancelamentos pelo paciente gravados antes da Etapa 8 não terão decisão de cobrança. No banco de desenvolvimento isso não importa.
 - Classificação de cancelamento tardio pela `antecedencia_cancelamento_horas` da configuração.
+
+**Pendências da Etapa 10 (Google Calendar)**
+
+- Etapa 7: reaproveitar `app/seguranca/cripto.py` para os dados clínicos.
+- Etapa 13 (deploy): cadastrar no Google Cloud o `GOOGLE_REDIRECT_URI` de produção; publicar a tela de consentimento, ou manter os psicólogos como usuários de teste; guardar uma cópia da `CHAVES_CRIPTOGRAFIA` fora do servidor.
+- **Limitação conhecida:** na troca de psicólogo, se a exclusão do evento na agenda do anterior falhar, o agendamento fica pendente, e o reenvio cria o evento na agenda do novo, mas o evento antigo sobra na agenda do anterior. O modelo não guarda em qual agenda o evento está. Não impede nada; o anterior pode apagá-lo à mão.
+- **Teste alterado:** `test_configuracao_aceita_producao`, em `tests/test_base.py`, passou a informar `CHAVES_CRIPTOGRAFIA`, que se tornou obrigatória em produção nesta etapa. O teste continua provando a mesma coisa: a configuração completa de produção é aceita.
+- Os três pontos em aberto da especificação foram decididos como estavam: D-E10-10, D-E10-11 e D-E10-12.
 
 **Em aberto na agenda, para decisão do Erick quando surgirem**
 

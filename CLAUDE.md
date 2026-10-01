@@ -37,6 +37,11 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   nunca o **serviço**. Assim não há import circular. Exemplos: o `ServicoAgenda` usa
   o `RepositorioPaciente` e o `RepositorioUsuario`; o `ServicoPaciente` usa o
   `RepositorioAgendamento`.
+- **Exceção do router (D-E10-6):** o router pode orquestrar dois serviços quando há um
+  commit entre eles, como a agenda faz com o Google: `ServicoAgenda`, `efetivar()` e
+  `ServicoIntegracaoGoogle`. Um serviço continua sem poder importar outro serviço.
+- **Conexão nas rotas:** sempre `conexao: Conexao`, o apelido de `app/db.py`, com
+  `scope="function"` (D-E10-5). Nunca `Depends(obter_conexao)` direto.
 
 ## Decisões técnicas fechadas
 
@@ -70,7 +75,10 @@ explicando o problema que resolve e o impacto na complexidade.
    O log nunca guarda conteúdo de registro, só quem, o quê, quando, de onde e por
    qual caminho.
 5. **Nenhuma chamada externa** (Google, IA) com transação aberta. Primeiro o commit,
-   depois a chamada.
+   depois a chamada. O commit da dependência da conexão só acontece depois de a
+   função da rota terminar, então quem chama um serviço externo usa
+   `ServicoBase.efetivar()` antes, e toda leitura feita antes da chamada também
+   termina com `efetivar()`.
 6. **Erros do banco** são traduzidos em `app/erros_banco.py`. Rotas e serviços só
    lidam com os erros de negócio de `app/erros.py`.
 7. **Texto opcional vazio vira `NULL`**, porque os CHECKs recusam string vazia.
@@ -199,6 +207,53 @@ explicando o problema que resolve e o impacto na complexidade.
 - **Recorrência** soma 7 ou 14 dias no horário local e só depois aplica o fuso, em
   `app/modulos/agenda/recorrencia.py`, função pura testada sem banco.
 
+### Decisões da Etapa 10 (Google Calendar)
+
+- **D-E10-1.** Chamadas ao Google com `httpx` direto, sem o SDK do Google. Tudo o que
+  sai para o Google passa por `app/modulos/integracoes/google.py`, que recebe o
+  `httpx.Client` de fora. Nos testes, o Google é simulado com `httpx.MockTransport`, e
+  nenhum teste chama o Google de verdade.
+- **D-E10-2.** Agenda dedicada "Clínica - Atendimentos", com o escopo mínimo
+  `calendar.app.created`: o sistema nunca vê os compromissos pessoais do psicólogo.
+- **D-E10-3.** A sincronização acontece logo após o commit, na mesma requisição.
+  Sincronização só de ida. O evento leva só título genérico (`Atendimento (modalidade)`)
+  e horário: nenhum dado do paciente, sem descrição, local nem convidados. Série vira
+  eventos avulsos. Se o Google falha, o agendamento vale e fica pendente.
+- **D-E10-4.** Ao conectar, os agendamentos futuros em aberto do psicólogo são enviados.
+- **D-E10-5.** A conexão das rotas usa `Depends(obter_conexao, scope="function")`, pelo
+  apelido `Conexao`, e o `requirements.txt` exige `fastapi>=0.121`. Sem isso, o commit
+  acontecia depois de a resposta ser montada, e um commit que falhasse chegava ao
+  cliente como sucesso.
+- **D-E10-6.** O router pode orquestrar dois serviços quando há um commit entre eles.
+- **D-E10-7.** O campo `google` das respostas da agenda é `{"situacao": "sincronizado"}`,
+  `{"situacao": "falhou", "motivo": "..."}` ou `{"situacao": "sem_integracao",
+  "motivo": "..."}`, e `null` em confirmar, realizado e falta. O frontend só alerta em
+  `falhou`. Google não configurado no servidor é `sem_integracao`.
+- **D-E10-8.** Nas rotas da integração, Google não configurado responde 503
+  (`ServicoIndisponivel`). Na agenda, só o campo `google`, sem erro.
+- **D-E10-9.** Depois do envio, `google_event_id` e `google_sincronizado_em` são gravados
+  numa transação curta, com `WHERE atualizado_em = <valor enviado>`, e
+  `google_sincronizado_em` e `atualizado_em` recebem o **mesmo** `now()` do banco, no
+  mesmo comando. A resposta devolve o agendamento relido depois disso.
+- **State do OAuth:** JWT com o `JWT_SEGREDO`, `finalidade = google_oauth` e 10 minutos.
+  O token de login recusa qualquer token com `finalidade`, e o state exige a finalidade
+  certa: um não serve no lugar do outro.
+- **Criptografia:** `app/seguranca/cripto.py`, com `MultiFernet` e as chaves de
+  `CHAVES_CRIPTOGRAFIA`. A chave **nunca** é gerada automaticamente; é obrigatória em
+  produção.
+- **Permissões:** tudo na integração é do próprio psicólogo. Quem não tem perfil
+  `psicologo` recebe 403.
+- **D-E10-10.** Quando o agendamento vira `falta`, o evento continua no Google, como
+  está. Só o cancelamento tira o evento.
+- **D-E10-11.** A primeira conexão envia só os agendamentos futuros em aberto. Os
+  passados não vão para o Google.
+- **D-E10-12.** O administrador não vê o estado da integração de outros psicólogos.
+  Cada psicólogo vê só o próprio.
+- **Limitação conhecida:** na troca de psicólogo, se a exclusão do evento na agenda do
+  anterior falhar, o agendamento fica pendente, e o reenvio cria o evento na agenda do
+  novo, mas o evento antigo sobra na agenda do anterior, que pode apagá-lo à mão. O
+  modelo não guarda em qual agenda cada evento está.
+
 ## Etapas
 
 A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
@@ -211,10 +266,10 @@ A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 1
 4. Configuração e horários — **concluída**
 5. Pacientes e responsáveis — **concluída**
 6. Agendamentos e recorrência — **concluída**
-7. Prontuário, sessão, adendo e encerramento — 4ª depois da 5
+7. Prontuário, sessão, adendo e encerramento — 4ª depois da 5 — próxima
 8. Cobranças e pagamentos — 6ª depois da 5
 9. Consulta do log de auditoria — 5ª depois da 5
-10. Google Calendar — 2ª depois da 5, logo após a 6 — próxima
+10. Google Calendar — **concluída**
 11. IA administrativa — 7ª depois da 5
 12. Testes ponta a ponta — 8ª depois da 5
 13. Deploy — última
