@@ -139,12 +139,6 @@ SQL_LIMPAR_SINCRONIZACAO_DO_PSICOLOGO = """
        AND (google_event_id IS NOT NULL OR google_sincronizado_em IS NOT NULL)
 """
 
-SQL_PRONTUARIO_ENCERRADO = """
-    SELECT EXISTS (
-        SELECT 1 FROM prontuario WHERE paciente_id = %s AND situacao = 'encerrado'
-    ) AS encerrado
-"""
-
 
 class RepositorioAgendamento(RepositorioBase):
     def buscar_por_id(self, agendamento_id: str) -> Linha | None:
@@ -240,11 +234,3 @@ class RepositorioAgendamento(RepositorioBase):
     def contar_agendamentos_futuros_em_aberto(self, paciente_id: str) -> int:
         """Agendamentos com início no futuro e status agendado ou confirmado (D-E5-3)."""
         return self._buscar_um(SQL_CONTAR_FUTUROS_EM_ABERTO, (paciente_id,))["total"]
-
-    def prontuario_encerrado(self, paciente_id: str) -> bool:
-        """Se o paciente tem prontuário encerrado (V4). Sem prontuário, False.
-
-        Provisório: consulta a tabela prontuario, cujo módulo só nasce na
-        Etapa 7. Na Etapa 7, este método se muda para o RepositorioProntuario.
-        """
-        return self._buscar_um(SQL_PRONTUARIO_ENCERRADO, (paciente_id,))["encerrado"]

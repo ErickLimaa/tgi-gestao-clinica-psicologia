@@ -1,11 +1,13 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 10: integração com o Google Calendar.
+Etapa 7: prontuário e sessão. A versão conta entregas, não o número da etapa.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
 
 from __future__ import annotations
+
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -18,13 +20,19 @@ from app.config import Config, config
 from app.erros import ErroNegocio
 from app.modulos.agenda.router import router as router_agenda
 from app.modulos.auth.router import router as router_auth
+from app.modulos.clinico.router import router as router_clinico
 from app.modulos.configuracao.router import router as router_configuracao
 from app.modulos.integracoes.router import router as router_integracoes
 from app.modulos.pacientes.router import router as router_pacientes
 from app.modulos.usuarios.router import router as router_usuarios
+from app.seguranca.cripto import ErroCriptografia
 
 TITULO = "Sistema de Gestão para Clínicas de Psicologia"
-VERSAO = "0.10.0"
+
+MENSAGEM_ERRO_CRIPTOGRAFIA = "Não foi possível ler os dados protegidos. Avise o suporte do sistema."
+
+log = logging.getLogger(__name__)
+VERSAO = "0.11.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -43,6 +51,16 @@ def registrar_tratadores(app: FastAPI) -> None:
         erros = [_erro_de_validacao(erro) for erro in exc.errors()]
         detalhe = erros[0]["mensagem"] if erros else "Os dados enviados são inválidos."
         return JSONResponse(status_code=422, content={"detalhe": detalhe, "erros": erros})
+
+    @app.exception_handler(ErroCriptografia)
+    async def tratar_erro_criptografia(request: Request, exc: ErroCriptografia) -> JSONResponse:
+        """Chave trocada ou dado corrompido: 500 genérico, no formato da regra 11.
+
+        O log do servidor recebe só o tipo do erro. Nunca o conteúdo, a chave
+        ou a mensagem da exceção, que poderia citar algum dos dois.
+        """
+        log.error("Falha de criptografia: %s", type(exc).__name__)
+        return JSONResponse(status_code=500, content={"detalhe": MENSAGEM_ERRO_CRIPTOGRAFIA})
 
 
 # Mensagens em português para os erros de validação mais comuns do Pydantic.
@@ -119,6 +137,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_pacientes)
     app.include_router(router_agenda)
     app.include_router(router_integracoes)
+    app.include_router(router_clinico)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():

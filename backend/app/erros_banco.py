@@ -112,6 +112,18 @@ MENSAGENS_POR_RESTRICAO: dict[str, tuple[type[ErroNegocio], str]] = {
         RegraViolada,
         "Cancelamento exige data e origem, e só se aplica a agendamento cancelado.",
     ),
+    "ck_prontuario_situacao": (
+        RegraViolada,
+        "A situação do prontuário deve ser em acompanhamento ou encerrado.",
+    ),
+    "ck_prontuario_encerramento_motivo": (
+        RegraViolada,
+        "O motivo do encerramento deve ser alta, encaminhamento, desistência ou outro.",
+    ),
+    "ck_sessao_situacao": (
+        RegraViolada,
+        "A situação do registro da sessão deve ser rascunho ou finalizado.",
+    ),
     "ck_sessao_finalizacao": (
         RegraViolada,
         "Para finalizar a sessão é preciso o registro de evolução, e os tópicos são apagados.",

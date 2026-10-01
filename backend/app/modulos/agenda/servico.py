@@ -15,8 +15,8 @@
   checa antes, para listar todas as datas com problema (D-E6-2).
 - Toda escrita grava auditoria na mesma transação.
 
-Este serviço usa os repositórios de pacientes, usuários e configuração, nunca
-os serviços desses módulos. Um módulo importa o repositório de outro, e assim
+Este serviço usa os repositórios de pacientes, usuários, configuração e
+prontuário, nunca os serviços desses módulos. Um módulo importa o repositório de outro, e assim
 não há import circular.
 """
 
@@ -38,6 +38,7 @@ from app.modulos.agenda.schemas import (
     SerieCriar,
     no_fuso_da_clinica,
 )
+from app.modulos.clinico.repositorio import RepositorioProntuario
 from app.modulos.configuracao.repositorio import (
     RepositorioConfiguracaoAtendimento,
     RepositorioHorarioAtendimento,
@@ -132,6 +133,7 @@ class ServicoAgenda(ServicoBase):
         self.usuarios = RepositorioUsuario(conexao)
         self.configuracoes = RepositorioConfiguracaoAtendimento(conexao)
         self.horarios = RepositorioHorarioAtendimento(conexao)
+        self.prontuarios = RepositorioProntuario(conexao)
 
     # ------------------------------------------------------------------
     # Leitura
@@ -325,7 +327,12 @@ class ServicoAgenda(ServicoBase):
         self._exigir_psicologo_do_atendimento(atual)
         self._recusar_estado_final(atual)
         self._recusar_antes_do_inicio(atual, "realizado")
-        if self.agendamentos.prontuario_encerrado(str(atual["paciente_id"])):
+        # V4. FOR SHARE: conflita com o FOR UPDATE do encerramento do prontuário.
+        # Se o encerramento chegou antes, esta leitura espera e vê "encerrado";
+        # um atendimento nunca é marcado realizado depois do encerramento.
+        # Sem prontuário, não há o que bloquear, e a marcação é permitida.
+        prontuario = self.prontuarios.buscar_por_paciente_compartilhado(str(atual["paciente_id"]))
+        if prontuario is not None and prontuario["situacao"] == "encerrado":
             raise RegraViolada(
                 "O prontuário deste paciente está encerrado. "
                 "Não é possível marcar o atendimento como realizado."

@@ -42,6 +42,13 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   `ServicoIntegracaoGoogle`. Um serviço continua sem poder importar outro serviço.
 - **Conexão nas rotas:** sempre `conexao: Conexao`, o apelido de `app/db.py`, com
   `scope="function"` (D-E10-5). Nunca `Depends(obter_conexao)` direto.
+- **Leitura com JOIN:** consultas de leitura podem fazer JOIN com outras tabelas para
+  montar a resposta, como o nome do paciente na lista de prontuários. Cada repositório
+  só **escreve** na própria tabela.
+- **Versão** (`VERSAO` em `app/main.py`): conta entregas, não o número da etapa. A
+  Etapa 10 foi a `0.10.0`, e a Etapa 7, entregue depois dela, a `0.11.0`.
+- **Datas no fuso da clínica:** `hoje()` fica em `app/tempo.py`, compartilhada pelos
+  módulos.
 
 ## Decisões técnicas fechadas
 
@@ -93,6 +100,9 @@ explicando o problema que resolve e o impacto na complexidade.
     `erros` da validação e o `ocorrencias` da série recusada (D-E6-6), passados pelos
     `extras` do `ErroNegocio`. O `detalhe` vem sempre, com a frase geral, para que um
     tratamento genérico no frontend funcione sem conhecer os campos extras.
+    Falha de criptografia (chave trocada ou dado corrompido) responde 500 com
+    "Não foi possível ler os dados protegidos. Avise o suporte do sistema.", e o log
+    do servidor registra só o tipo do erro, nunca conteúdo nem chave.
     O tratador está em `app/main.py`, e as mensagens são escritas para o usuário.
 
 ## Regras de negócio já decididas
@@ -254,6 +264,32 @@ explicando o problema que resolve e o impacto na complexidade.
   novo, mas o evento antigo sobra na agenda do anterior, que pode apagá-lo à mão. O
   modelo não guarda em qual agenda cada evento está.
 
+### Decisões da Etapa 7 (prontuário e sessão)
+
+- **D-E7-1.** O prontuário nasce na primeira sessão, na mesma transação, com
+  `INSERT ... ON CONFLICT (paciente_id) DO NOTHING` seguido da leitura: a segunda de
+  duas primeiras sessões simultâneas reaproveita o prontuário da outra. Responsável é
+  o psicólogo do agendamento, `data_abertura` é a data local do início dele. Não existe
+  rota para abrir prontuário, e prontuário nunca é excluído.
+- **D-E7-2.** Só o psicólogo responsável pelo prontuário lê ou escreve conteúdo
+  clínico. Secretária e administrador recebem 403 em todas as rotas, e
+  `acesso_administrativo` não dá acesso clínico. Paciente com prontuário de outro
+  psicólogo: registrar sessão dá 422. Só o psicólogo do agendamento registra a sessão
+  dele.
+- **D-E7-3.** Ler prontuário ou sessão com conteúdo grava `visualizar` na mesma
+  transação; se a gravação falhar, a leitura falha junto. Listagens sem conteúdo não
+  gravam.
+- **D-E7-4.** O prontuário encerrado pode ser reaberto, e o histórico de encerramentos
+  fica. O adendo é aceito com o prontuário encerrado.
+- **Cifragem:** as seis colunas `bytea` clínicas são cifradas no `ServicoClinico` com o
+  `cripto.py`; os repositórios só veem `bytes`. Texto vazio vira `NULL`. Sem chave, as
+  rotas clínicas respondem 503.
+- **A sessão não aponta para o prontuário:** a ligação é sessão, agendamento, paciente,
+  prontuário. A V5 e a lista de sessões do prontuário passam pelo agendamento.
+- **Bloqueios:** encerrar e reabrir leem o prontuário com `FOR UPDATE`; criar sessão e
+  marcar `realizado` (V4) o leem com `FOR SHARE`, pelo `RepositorioProntuario`.
+- **Limitação conhecida:** não existe transferência do prontuário para outro psicólogo.
+
 ## Etapas
 
 A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
@@ -266,9 +302,9 @@ A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 1
 4. Configuração e horários — **concluída**
 5. Pacientes e responsáveis — **concluída**
 6. Agendamentos e recorrência — **concluída**
-7. Prontuário, sessão, adendo e encerramento — 4ª depois da 5 — próxima
+7. Prontuário, sessão, adendo e encerramento — **concluída**
 8. Cobranças e pagamentos — 6ª depois da 5
-9. Consulta do log de auditoria — 5ª depois da 5
+9. Consulta do log de auditoria — 5ª depois da 5 — próxima
 10. Google Calendar — **concluída**
 11. IA administrativa — 7ª depois da 5
 12. Testes ponta a ponta — 8ª depois da 5
@@ -292,6 +328,16 @@ temporário, rodam o `001_criacao_banco.sql` dentro dele e apagam no fim.
 alwaysdata não é mais usado. O sistema terá um servidor Linux próprio, que ainda será
 configurado; até lá, **não existe rodada remota**: não rode a suíte contra outro banco
 nem peça essa rodada ao fim de uma etapa.
+
+**Testes independentes do `.env`.** A suíte não pode depender do `.env` de quem roda.
+O `tests/conftest.py` fixa, antes de qualquer import do `app`, um valor próprio dos
+testes para toda variável que muda comportamento (Google, `VALIDAR_DIGITO_CPF`,
+`CHAVES_CRIPTOGRAFIA`, `JWT_SEGREDO` e as demais). A única que vem do `.env` é a
+`DATABASE_URL` do banco de teste. Um teste que precise de outro valor troca a
+configuração no próprio teste, com `monkeypatch`. Variável nova no `config.py` entra
+também na lista do `conftest.py`, e um teste em `test_base.py` acusa se faltar.
+**Nenhum teste acessa a rede:** o `conftest.py` bloqueia toda requisição HTTP real, e o
+Google é sempre o simulado, com `httpx.MockTransport`.
 **O `.env` nunca vai para o repositório, e a senha nunca aparece em código, log ou
 mensagem.**
 

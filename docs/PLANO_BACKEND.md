@@ -42,6 +42,7 @@ Todo o documento usa quatro marcações:
 | Etapa 5 | Concluída em 28/09: módulo `pacientes` (paciente e responsável legal), 235 testes aprovados no total. Especificação em `docs/ETAPA5.md`. Seguem em aberto: quem pode desativar paciente, obrigatoriedade de `autorizacao_atendimento_em` e limites de idade. |
 | Etapa 6 | Concluída em 29/09: módulo `agenda` (agendamento, série recorrente e transições), 323 testes aprovados no total no banco local (88 novos). Especificação em `docs/ETAPA6.md`. Comportamentos de implementação: na edição, se só o início vier, o fim acompanha, mantendo a duração; psicólogo sem configuração precisa informar o fim (422). A colisão entre ocorrências da mesma série é inalcançável pela API, porque a D-E6-1 prende o atendimento a um dia e o passo é de 7 ou 14 dias, então ela é testada direto na função. |
 | Etapa 10 | Concluída em 30/09: módulo `integracoes` (Google Calendar), `app/seguranca/cripto.py` e a correção do momento do commit (D-E10-5), 380 testes aprovados no total no banco local (57 novos). Especificação em `docs/ETAPA10.md`. Cada proteção central foi conferida retirando-a por um momento: sem os `efetivar()`, sem o `scope="function"`, com relógios diferentes na gravação do envio e com o `ler_token` aceitando `finalidade`, o teste correspondente falha. |
+| Etapa 7 | Concluída em 01/10, versão `0.11.0`: módulo `clinico` (prontuário, encerramento, sessão e adendo), com as seis colunas clínicas cifradas, e `app/tempo.py`. 424 testes aprovados no total no banco local (44 novos). Especificação em `docs/ETAPA7.md`. Também corrigidos dois testes da Etapa 10 que dependiam de o `.env` não configurar o Google; agora eles desligam o Google explicitamente. |
 | Ordem de execução | A numeração das etapas não muda. A partir da 5, a ordem é: **5, 6, 10, 7, 9, 8, 11, 12, 13**. O Google Calendar (10) foi antecipado para logo depois da agenda (6), porque depende de autorização em serviço externo. |
 | Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
 
@@ -92,13 +93,25 @@ Todo o documento usa quatro marcações:
 | D-E10-10 | Agendamento que vira `falta` mantém o evento no Google. Só o cancelamento o tira. |
 | D-E10-11 | A primeira conexão envia só os agendamentos futuros em aberto, nunca os passados. |
 | D-E10-12 | O administrador não vê o estado da integração de outros psicólogos; cada um vê só o próprio. |
+| D-E7-1 | O prontuário nasce na primeira sessão, com `INSERT ... ON CONFLICT (paciente_id) DO NOTHING` e leitura em seguida. Responsável: o psicólogo do agendamento; abertura: a data local do início dele. Nunca é excluído. |
+| D-E7-2 | Só o psicólogo responsável acessa conteúdo clínico. Secretária, administrador e psicólogo com acesso administrativo que não é o responsável: 403. Paciente com prontuário de outro psicólogo: sessão recusada com 422. |
+| D-E7-3 | Ler prontuário ou sessão com conteúdo grava `visualizar` na mesma transação; listagens sem conteúdo não gravam. |
+| D-E7-4 | Prontuário encerrado pode ser reaberto; o histórico fica. Adendo aceito com prontuário encerrado. |
+| Leitura com JOIN | Consultas de leitura podem fazer JOIN com outras tabelas para montar a resposta; cada repositório só escreve na própria tabela (Etapa 7, 01/10). |
+| Versão | A `VERSAO` do `main.py` conta entregas, não o número da etapa: a Etapa 7 é a `0.11.0`, entregue depois da Etapa 10 (`0.10.0`). |
+| Erro de criptografia | 500 com "Não foi possível ler os dados protegidos. Avise o suporte do sistema."; o log do servidor guarda só o tipo do erro. |
+| `hoje()` | Movida para `app/tempo.py`, compartilhada por pacientes e pelo módulo clínico. |
 
 **Resolvido na Etapa 6:** a corrida entre desativar o paciente e agendar. A criação e a edição leem o paciente com `FOR SHARE`, que conflita com o `FOR UPDATE` da desativação. O mesmo vale para o psicólogo em `usuario`, contra as escritas na grade. Os dois testes de concorrência falham quando o bloqueio correspondente é retirado.
 
-**Pendências para a Etapa 7 (Prontuário)**
+**Resolvido na Etapa 7:** a consulta da V4 saiu do `RepositorioAgendamento` e virou leitura com `FOR SHARE` no `RepositorioProntuario`, que conflita com o `FOR UPDATE` do encerramento. A criação de sessão usa o mesmo `FOR SHARE`. Os testes de concorrência cobrem as três corridas, e cada um dos quatro mecanismos (`FOR SHARE` da sessão, `FOR UPDATE` do encerramento, `FOR SHARE` da V4 e `ON CONFLICT`) foi retirado por um momento para confirmar que o teste correspondente falha.
 
-- Mover `RepositorioAgendamento.prontuario_encerrado` para o `RepositorioProntuario`.
-- A checagem da V4, ao marcar `realizado`, lê o prontuário sem bloqueio. Decidir se o encerramento do prontuário e o `realizado` precisam ser serializados, por exemplo com bloqueio na linha do prontuário.
+**Em aberto no módulo clínico, para decisão do Erick quando surgirem**
+
+- **Limitação conhecida:** não existe transferência do prontuário para outro psicólogo. Se o paciente passar a ser atendido por outro profissional, a sessão é recusada com 422.
+- Limite de tamanho para os textos clínicos. Hoje não há.
+- Desativar paciente com prontuário em acompanhamento. Hoje não há regra.
+- Exportar o prontuário. A ação `exportar` existe no `log_auditoria`, mas não foi prevista.
 
 **Pendências para a Etapa 8 (Cobranças)**
 
@@ -108,7 +121,7 @@ Todo o documento usa quatro marcações:
 
 **Pendências da Etapa 10 (Google Calendar)**
 
-- Etapa 7: reaproveitar `app/seguranca/cripto.py` para os dados clínicos.
+- Etapa 7: reaproveitar `app/seguranca/cripto.py` para os dados clínicos. Feito.
 - Etapa 13 (deploy): cadastrar no Google Cloud o `GOOGLE_REDIRECT_URI` de produção; publicar a tela de consentimento, ou manter os psicólogos como usuários de teste; guardar uma cópia da `CHAVES_CRIPTOGRAFIA` fora do servidor.
 - **Limitação conhecida:** na troca de psicólogo, se a exclusão do evento na agenda do anterior falhar, o agendamento fica pendente, e o reenvio cria o evento na agenda do novo, mas o evento antigo sobra na agenda do anterior. O modelo não guarda em qual agenda o evento está. Não impede nada; o anterior pode apagá-lo à mão.
 - **Teste alterado:** `test_configuracao_aceita_producao`, em `tests/test_base.py`, passou a informar `CHAVES_CRIPTOGRAFIA`, que se tornou obrigatória em produção nesta etapa. O teste continua provando a mesma coisa: a configuração completa de produção é aceita.

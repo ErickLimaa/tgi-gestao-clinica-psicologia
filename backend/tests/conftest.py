@@ -15,7 +15,54 @@ import os
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
+
+# --------------------------------------------------------------------------
+# Configuração dos testes, independente do .env de quem roda
+# --------------------------------------------------------------------------
+# Toda variável que muda comportamento recebe aqui um valor próprio dos testes.
+# Isto roda antes de qualquer import do app: como o config.py nunca sobrescreve
+# uma variável que já existe no ambiente, o .env só contribui com o que NÃO
+# está nesta lista, ou seja, a DATABASE_URL do banco de teste.
+#
+# Um teste que precise de outro valor (Google ligado, chave de criptografia,
+# dígito do CPF) troca a configuração no próprio teste, com monkeypatch.
+# test_base.py confere que esta lista cobre todas as variáveis do config.py.
+CONFIGURACAO_DOS_TESTES = {
+    "AMBIENTE": "desenvolvimento",
+    "FUSO_HORARIO": "America/Sao_Paulo",
+    "CORS_ORIGENS": "http://localhost:5173",
+    "DB_SCHEMA": "",
+    "JWT_SEGREDO": "segredo-dos-testes-com-tamanho-suficiente-para-hs256",
+    "JWT_EXPIRACAO_MINUTOS": "60",
+    "VALIDAR_DIGITO_CPF": "false",
+    "GOOGLE_CLIENT_ID": "",
+    "GOOGLE_CLIENT_SECRET": "",
+    "GOOGLE_REDIRECT_URI": "http://localhost:8000/api/integracoes/google/callback",
+    "CHAVES_CRIPTOGRAFIA": "",
+}
+os.environ.update(CONFIGURACAO_DOS_TESTES)
+
+
+# --------------------------------------------------------------------------
+# Nenhum teste acessa a rede
+# --------------------------------------------------------------------------
+# Toda requisição HTTP real passa pelo HTTPTransport do httpx. Aqui ela falha
+# na hora, antes de sair da máquina, com um erro que derruba o teste. O Google
+# simulado (MockTransport) e o cliente de teste do FastAPI não passam por ele.
+class RedeBloqueada(AssertionError):
+    """Um teste tentou fazer uma requisição de rede real."""
+
+
+def _bloquear_rede(self, requisicao: httpx.Request) -> httpx.Response:
+    raise RedeBloqueada(
+        f"Teste tentou acessar a rede: {requisicao.method} {requisicao.url.host}. "
+        "Use o Google simulado (httpx.MockTransport)."
+    )
+
+
+httpx.HTTPTransport.handle_request = _bloquear_rede
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARQUIVO_SQL = RAIZ / "sql" / "001_criacao_banco.sql"

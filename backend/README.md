@@ -3,11 +3,14 @@
 API em Python com FastAPI e PostgreSQL, desenvolvida por etapas.
 As decisões de arquitetura e as regras de negócio estão em `docs/PLANO_BACKEND.md`.
 
-**Etapa atual: 10 (Google Calendar).** Já existem conexão, transação, tradução dos erros
-do PostgreSQL, gravação da auditoria, login com JWT, gestão de usuários com as permissões
-por perfil, a configuração de atendimento e a grade semanal de cada psicólogo, o cadastro
-de pacientes com seus responsáveis legais, a agenda, com séries semanais e quinzenais e as
-transições de status, e o envio da agenda de cada psicólogo para o Google Calendar dele.
+**Etapa atual: 7 (prontuário e sessão), versão 0.11.0.** Já existem conexão, transação,
+tradução dos erros do PostgreSQL, gravação da auditoria, login com JWT, gestão de usuários
+com as permissões por perfil, a configuração de atendimento e a grade semanal de cada
+psicólogo, o cadastro de pacientes com seus responsáveis legais, a agenda, com séries
+semanais e quinzenais e as transições de status, o envio da agenda de cada psicólogo para
+o Google Calendar dele, e o registro clínico: prontuário, sessões, adendos, encerramento e
+reabertura, com todo o conteúdo clínico cifrado e acessível só ao psicólogo responsável.
+A versão conta entregas, não o número da etapa: a Etapa 7 veio depois da 10.
 
 ## Requisitos
 
@@ -96,7 +99,7 @@ valor padrão. O arquivo `.env.example` lista todas.
 | `JWT_SEGREDO` | vazio | Chave que assina os tokens. Obrigatória quando `AMBIENTE=producao`. Em desenvolvimento, se ficar vazia, a API gera uma chave a cada início, e os tokens anteriores deixam de valer |
 | `JWT_EXPIRACAO_MINUTOS` | `60` | Validade do token, em minutos. Precisa ser maior que zero |
 | `VALIDAR_DIGITO_CPF` | `false` | `true` confere o dígito verificador do CPF |
-| `CHAVES_CRIPTOGRAFIA` | vazio | Chaves Fernet, separadas por vírgula; a primeira cifra. **Nunca gerada automaticamente**: perdê-la torna ilegível o que foi cifrado com ela. Obrigatória quando `AMBIENTE=producao` |
+| `CHAVES_CRIPTOGRAFIA` | vazio | Chaves Fernet, separadas por vírgula; a primeira cifra. **Nunca gerada automaticamente**: perdê-la torna ilegível o que foi cifrado com ela. Sem ela, o prontuário, as sessões e o Google não funcionam. Obrigatória quando `AMBIENTE=producao` |
 | `GOOGLE_CLIENT_ID` | vazio | Cliente OAuth do Google Cloud. Sem ele, a integração fica desligada e o resto funciona |
 | `GOOGLE_CLIENT_SECRET` | vazio | Segredo do mesmo cliente. Nunca vai para o repositório |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/integracoes/google/callback` | Idêntico ao cadastrado no Google Cloud |
@@ -213,12 +216,14 @@ backend/
 │   ├── erros_banco.py # traduz o erro do PostgreSQL em erro de negócio
 │   ├── db.py          # conexão e transação
 │   ├── criar_admin.py # comando que cria o primeiro usuário
+│   ├── tempo.py       # hoje() no fuso da clínica, compartilhada pelos módulos
 │   ├── base/          # RepositorioBase e ServicoBase, herdados por todos
 │   ├── seguranca/     # senha (Argon2id), token (JWT), usuário logado e criptografia (Fernet)
 │   └── modulos/       # um repositório por tabela e um serviço por módulo
 │       ├── agenda/    # agendamentos, séries recorrentes e transições de status
 │       ├── auditoria/ # gravação do log de auditoria
 │       ├── auth/      # login
+│       ├── clinico/   # prontuário, sessão, adendo, encerramento e reabertura (conteúdo cifrado)
 │       ├── configuracao/ # configuração de atendimento e grade de horários
 │       ├── integracoes/  # Google Calendar: OAuth, agenda dedicada e envio dos eventos
 │       ├── pacientes/ # pacientes e responsáveis legais

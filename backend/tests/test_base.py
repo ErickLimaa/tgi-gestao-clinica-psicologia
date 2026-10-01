@@ -183,3 +183,39 @@ def test_script_do_banco_esta_no_repositorio():
         assert f"CREATE TABLE {tabela} (" in conteudo, f"Tabela ausente no script: {tabela}"
     assert conteudo.count("CREATE TABLE ") == 15
     assert "CREATE EXTENSION IF NOT EXISTS btree_gist;" in conteudo
+
+
+# --------------------------------------------------------------------------
+# Configuração dos testes, independente do .env (regra do CLAUDE.md)
+# --------------------------------------------------------------------------
+
+
+def test_configuracao_dos_testes_cobre_todas_as_variaveis():
+    """Uma variável nova no config.py precisa de um valor próprio dos testes.
+    A única que vem do .env é a DATABASE_URL do banco de teste."""
+    from app.config import PADROES
+    from tests.conftest import CONFIGURACAO_DOS_TESTES
+
+    assert set(CONFIGURACAO_DOS_TESTES) == set(PADROES) - {"DATABASE_URL"}
+
+
+def test_configuracao_em_uso_e_a_dos_testes_e_nao_a_do_env():
+    from app.config import config
+    from tests.conftest import CONFIGURACAO_DOS_TESTES
+
+    assert config.ambiente == "desenvolvimento"
+    assert config.db_schema == ""
+    assert config.jwt_segredo == CONFIGURACAO_DOS_TESTES["JWT_SEGREDO"]
+    assert config.jwt_expiracao_minutos == 60
+    assert config.validar_digito_cpf is False
+    assert config.google_configurado is False
+    assert config.chaves_criptografia == ()
+
+
+def test_nenhum_teste_acessa_a_rede():
+    import httpx
+
+    from tests.conftest import RedeBloqueada
+
+    with pytest.raises(RedeBloqueada, match="oauth2.googleapis.com"):
+        httpx.post("https://oauth2.googleapis.com/token", data={"code": "x"})

@@ -164,6 +164,16 @@ def google_ligado(monkeypatch):
 
 
 @pytest.fixture
+def google_desligado(monkeypatch):
+    """Sem o cliente OAuth, qualquer que seja o .env de quem roda os testes."""
+    desligada = dataclasses.replace(
+        modulo_config.config, google_client_id="", google_client_secret=""
+    )
+    monkeypatch.setattr(modulo_config, "config", desligada)
+    return desligada
+
+
+@pytest.fixture
 def google(cliente, google_ligado):
     """Google simulado, no lugar do cliente HTTP de verdade."""
     falso = GoogleFalso()
@@ -970,7 +980,7 @@ def test_psicologo_sem_integracao_agenda_normalmente(cliente, google, c):
 # --------------------------------------------------------------------------
 
 
-def test_sem_configuracao_a_agenda_funciona(cliente, c):
+def test_sem_configuracao_a_agenda_funciona(cliente, c, google_desligado):
     resposta = agendar(cliente, c, local(SEGUNDA, "09:00"))
 
     assert resposta.status_code == 201
@@ -980,7 +990,7 @@ def test_sem_configuracao_a_agenda_funciona(cliente, c):
     }
 
 
-def test_sem_configuracao_as_rotas_da_integracao_respondem_503(cliente, c):
+def test_sem_configuracao_as_rotas_da_integracao_respondem_503(cliente, c, google_desligado):
     cabecalho = token_de(c.ana)
 
     respostas = [

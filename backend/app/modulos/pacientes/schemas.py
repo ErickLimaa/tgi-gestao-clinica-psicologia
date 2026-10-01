@@ -14,9 +14,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
-from app import config as modulo_config
 from app.modulos.pacientes.cpf import normalizar_cpf
 from app.modulos.usuarios.schemas import normalizar_email
+from app.tempo import hoje
 
 Vinculo = Literal["mae", "pai", "tutor", "curador", "outro"]
 
@@ -34,11 +34,6 @@ MENSAGEM_CONTATO_EMERGENCIA = (
 # --------------------------------------------------------------------------
 # Normalizações
 # --------------------------------------------------------------------------
-
-
-def hoje() -> date:
-    """Data de hoje no fuso da clínica, e não no fuso do servidor."""
-    return datetime.now(modulo_config.config.fuso).date()
 
 
 def _obrigatorio(valor: str | None, mensagem: str) -> str:
