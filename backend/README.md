@@ -3,16 +3,18 @@
 API em Python com FastAPI e PostgreSQL, desenvolvida por etapas.
 As decisões de arquitetura e as regras de negócio estão em `docs/PLANO_BACKEND.md`.
 
-**Etapa atual: 9 (consulta do log de auditoria), versão 0.12.0.** Já existem conexão, transação,
+**Etapa atual: 8 (cobranças e pagamentos), versão 0.13.0.** Já existem conexão, transação,
 tradução dos erros do PostgreSQL, gravação da auditoria, login com JWT, gestão de usuários
 com as permissões por perfil, a configuração de atendimento e a grade semanal de cada
 psicólogo, o cadastro de pacientes com seus responsáveis legais, a agenda, com séries
 semanais e quinzenais e as transições de status, o envio da agenda de cada psicólogo para
 o Google Calendar dele, e o registro clínico: prontuário, sessões, adendos, encerramento e
 reabertura, com todo o conteúdo clínico cifrado e acessível só ao psicólogo responsável,
-e a consulta do log de auditoria, com filtros e paginação, para quem tem acesso
-administrativo. A versão conta entregas, não o número da etapa: a Etapa 7 veio depois da
-10, e a 9 depois da 7.
+a consulta do log de auditoria, com filtros e paginação, para quem tem acesso
+administrativo, e o financeiro: a cobrança nasce quando o atendimento é marcado como
+realizado, ou quando o psicólogo decide cobrar uma falta ou um cancelamento, e recebe
+pagamentos parciais, com a situação calculada. A versão conta entregas, não o número da
+etapa: a Etapa 7 veio depois da 10, a 9 depois da 7, e a 8 depois da 9.
 
 ## Requisitos
 
@@ -227,6 +229,7 @@ backend/
 │       ├── auth/      # login
 │       ├── clinico/   # prontuário, sessão, adendo, encerramento e reabertura (conteúdo cifrado)
 │       ├── configuracao/ # configuração de atendimento e grade de horários
+│       ├── financeiro/   # cobranças, pagamentos e sugestão de cobrança
 │       ├── integracoes/  # Google Calendar: OAuth, agenda dedicada e envio dos eventos
 │       ├── pacientes/ # pacientes e responsáveis legais
 │       └── usuarios/  # gestão de usuários

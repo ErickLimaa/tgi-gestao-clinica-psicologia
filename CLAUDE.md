@@ -35,8 +35,10 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   do Pydantic.
 - **Dependência entre módulos:** um módulo pode importar o **repositório** de outro,
   nunca o **serviço**. Assim não há import circular. Exemplos: o `ServicoAgenda` usa
-  o `RepositorioPaciente` e o `RepositorioUsuario`; o `ServicoPaciente` usa o
-  `RepositorioAgendamento`.
+  o `RepositorioPaciente`, o `RepositorioUsuario` e o `RepositorioCobranca`; o
+  `ServicoPaciente` usa o `RepositorioAgendamento`. Regra compartilhada entre módulos
+  fica em arquivo de funções puras, sem banco, como `financeiro/regras.py`, que a
+  agenda também importa.
 - **Exceção do router (D-E10-6):** o router pode orquestrar dois serviços quando há um
   commit entre eles, como a agenda faz com o Google: `ServicoAgenda`, `efetivar()` e
   `ServicoIntegracaoGoogle`. Um serviço continua sem poder importar outro serviço.
@@ -46,8 +48,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   montar a resposta, como o nome do paciente na lista de prontuários. Cada repositório
   só **escreve** na própria tabela.
 - **Versão** (`VERSAO` em `app/main.py`): conta entregas, não o número da etapa. A
-  Etapa 10 foi a `0.10.0`, a Etapa 7, entregue depois dela, a `0.11.0`, e a Etapa 9,
-  a `0.12.0`.
+  Etapa 10 foi a `0.10.0`, a Etapa 7, entregue depois dela, a `0.11.0`, a Etapa 9,
+  a `0.12.0`, e a Etapa 8, a `0.13.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -196,9 +198,8 @@ explicando o problema que resolve e o impacto na complexidade.
   da grade ou estiver no passado, nenhuma é gravada, e a resposta lista cada data com
   o motivo. É o único lugar com checagem prévia de sobreposição, contra a agenda e
   entre as ocorrências. O `EXCLUDE` continua sendo a garantia final.
-- **D-E6-3.** `realizado`, `falta` e cancelamento pelo paciente funcionam desde já,
-  sem cobrança. A Etapa 8 volta nessas transições para gravar a cobrança na mesma
-  transação.
+- **D-E6-3.** `realizado`, `falta` e cancelamento pelo paciente funcionam desde a
+  Etapa 6. Desde a Etapa 8, tratam a cobrança na mesma transação (D-E8-1 e V1).
 - **D-E6-4.** Não se cria nem se remarca agendamento com início no passado.
   `realizado` e `falta` só depois do horário de início. Ambos 422. Confirmar e
   cancelar não têm restrição de tempo.
@@ -295,6 +296,51 @@ explicando o problema que resolve e o impacto na complexidade.
   marcar `realizado` (V4) o leem com `FOR SHARE`, pelo `RepositorioProntuario`.
 - **Limitação conhecida:** não existe transferência do prontuário para outro psicólogo.
 
+### Decisões da Etapa 8 (cobranças e pagamentos)
+
+- **D-E8-1.** `realizado` cria a cobrança na mesma transação da mudança de status, com
+  o `valor` informado ou, sem ele, o `valor_sessao_acordado` do paciente, copiado.
+  Sem nenhum dos dois, 422 pedindo o valor, e o status não muda. Vencimento opcional.
+- **Falta e cancelamento pelo paciente** exigem `cobrar`. Com `true`, cria a cobrança
+  pela mesma regra; com `false`, não cria, e a decisão é definitiva (V1): não há rota
+  para criar cobrança depois. `valor` ou `data_vencimento` com `cobrar = false`: 422.
+  Cancelamento pelo profissional nunca cobra; enviar `cobrar`, `valor` ou vencimento
+  dá 422. Status, cobrança e as duas auditorias (`editar` / `agendamento` e `criar` /
+  `cobranca`) ficam na mesma transação.
+- **`cobranca_id`** vem em toda resposta de agendamento e reflete o banco: `null` quer
+  dizer que não existe cobrança. Vem de uma subconsulta no `COLUNAS` do
+  `RepositorioAgendamento`, que serve aos SELECT, aos `FOR UPDATE` e aos `RETURNING`.
+- **Regra do valor:** `app/modulos/financeiro/regras.py`, funções puras usadas pela
+  agenda e pelo financeiro (`valor_da_cobranca`, `cancelamento_tardio`,
+  `sugerir_cobranca`). A agenda importa esse arquivo e o `RepositorioCobranca`, nunca o
+  `ServicoFinanceiro`.
+- **D-E8-2.** Secretária: vê todas as cobranças, registra, corrige e exclui pagamentos
+  e altera o vencimento; não altera valor nem cancela (403). Psicólogo: só as dos
+  próprios atendimentos, e é o único que decide (valor e cancelamento). Administrador
+  sem CRP: 403 em tudo. `acesso_administrativo` não amplia o acesso financeiro.
+- **D-E8-3.** `GET /api/agendamentos/{id}/sugestao-cobranca`, no router do financeiro:
+  só o psicólogo do agendamento, só em `agendado` ou `confirmado` (senão 409), sem
+  auditoria. Responde `valor_sugerido`, os três campos da configuração,
+  `falta.cobrar` e `cancelamento_pelo_paciente.tardio` e `.cobrar`. Tardio: faltam
+  menos de `antecedencia_cancelamento_horas` até o início. Sem configuração: os campos
+  da configuração e o `tardio` vêm `null`, e nada é cobrado.
+- **D-E8-4.** Pagamento com data no futuro, no fuso da clínica: 422, ao criar e ao
+  corrigir. Data passada é aceita sem limite, e o vencimento aceita qualquer data.
+- **Situação calculada só no SQL** (`SQL_COBRANCA_COMPLETA` do repositório):
+  `cancelada`; senão `quitada` (pago maior ou igual ao valor, o que inclui valor zero),
+  `parcial` ou `pendente`. O saldo da cancelada é zero. `vencidas=true` traz pendentes
+  e parciais com vencimento antes de `hoje()`, passado pelo serviço; `false` não
+  filtra. A listagem é ordenada pela data do atendimento, do mais antigo para o mais
+  recente.
+- **Bloqueios:** registrar pagamento, excluir pagamento, alterar valor e cancelar leem
+  a cobrança com `FOR UPDATE OF c` antes de conferir. Cancelar a cobrança e excluir
+  pagamento não exigem `atualizado_em`; alterar a cobrança e o pagamento exigem.
+- **Valores** em `Decimal`, com no máximo duas casas e até 99.999.999,99, conferidos no
+  schema, porque o `numeric(10,2)` arredonda em silêncio. A cobrança aceita zero; o
+  pagamento, só maior que zero.
+- **Limitação conhecida:** faltas e cancelamentos pelo paciente gravados antes da
+  Etapa 8 ficam sem decisão de cobrança registrada (D-E6-3). Não há migração.
+
 ### Decisões da Etapa 9 (consulta do log de auditoria)
 
 - **Repositório:** a consulta fica no `RepositorioAuditoria`, em
@@ -343,10 +389,10 @@ A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 1
 5. Pacientes e responsáveis — **concluída**
 6. Agendamentos e recorrência — **concluída**
 7. Prontuário, sessão, adendo e encerramento — **concluída**
-8. Cobranças e pagamentos — 6ª depois da 5 — próxima
+8. Cobranças e pagamentos — **concluída**
 9. Consulta do log de auditoria — **concluída**
 10. Google Calendar — **concluída**
-11. IA administrativa — 7ª depois da 5
+11. IA administrativa — 7ª depois da 5 — próxima
 12. Testes ponta a ponta — 8ª depois da 5
 13. Deploy — última
 

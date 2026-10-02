@@ -643,7 +643,7 @@ def test_confirmar_realizado_e_falta_nao_chamam_o_google(cliente, conexao, googl
     respostas = [
         acao(cliente, criado["id"], "confirmar", c.secretaria),
         acao(cliente, passado_1["id"], "realizado", c.ana),
-        acao(cliente, passado_2["id"], "falta", c.ana),
+        acao(cliente, passado_2["id"], "falta", c.ana, cobrar=False),
     ]
 
     assert [r.status_code for r in respostas] == [200, 200, 200]

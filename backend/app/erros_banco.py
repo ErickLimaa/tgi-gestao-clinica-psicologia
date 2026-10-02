@@ -132,7 +132,18 @@ MENSAGENS_POR_RESTRICAO: dict[str, tuple[type[ErroNegocio], str]] = {
         RegraViolada,
         "Cobrança cancelada exige um motivo de cancelamento.",
     ),
+    "ck_cobranca_valor": (RegraViolada, "O valor da cobrança não pode ser negativo."),
+    "ck_cobranca_motivo": (
+        RegraViolada,
+        "O motivo do cancelamento deve ser isenção, cancelamento no prazo, cancelamento "
+        "pelo profissional, erro de lançamento ou outro.",
+    ),
     "ck_pagamento_valor": (RegraViolada, "O valor do pagamento deve ser maior que zero."),
+    "ck_pagamento_forma": (
+        RegraViolada,
+        "A forma de pagamento deve ser pix, dinheiro, cartão de débito, cartão de crédito "
+        "ou transferência.",
+    ),
 }
 
 MENSAGENS_PADRAO: dict[str, tuple[type[ErroNegocio], str]] = {

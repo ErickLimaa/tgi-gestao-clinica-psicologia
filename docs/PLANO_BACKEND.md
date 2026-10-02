@@ -44,6 +44,7 @@ Todo o documento usa quatro marcações:
 | Etapa 10 | Concluída em 30/09: módulo `integracoes` (Google Calendar), `app/seguranca/cripto.py` e a correção do momento do commit (D-E10-5), 380 testes aprovados no total no banco local (57 novos). Especificação em `docs/ETAPA10.md`. Cada proteção central foi conferida retirando-a por um momento: sem os `efetivar()`, sem o `scope="function"`, com relógios diferentes na gravação do envio e com o `ler_token` aceitando `finalidade`, o teste correspondente falha. |
 | Etapa 7 | Concluída em 01/10, versão `0.11.0`: módulo `clinico` (prontuário, encerramento, sessão e adendo), com as seis colunas clínicas cifradas, e `app/tempo.py`. 424 testes aprovados no total no banco local (44 novos). Especificação em `docs/ETAPA7.md`. Também corrigidos dois testes da Etapa 10 que dependiam de o `.env` não configurar o Google; agora eles desligam o Google explicitamente. |
 | Etapa 9 | Concluída em 02/10, versão `0.12.0`: consulta do log de auditoria (`GET /api/auditoria`), acrescentada ao `RepositorioAuditoria` que já gravava o log, e `no_fuso_da_clinica()` movida da agenda para `app/tempo.py`, sem mudar o comportamento. 474 testes aprovados no total no banco local (47 novos). Especificação em `docs/ETAPA9.md`. |
+| Etapa 8 | Concluída em 02/10, versão `0.13.0`: módulo `financeiro` (cobrança, pagamento e sugestão de cobrança), `financeiro/regras.py` e as transições da agenda tratando a cobrança na mesma transação. 578 testes aprovados no total no banco local (101 novos). Especificação em `docs/ETAPA8.md`. Testes existentes ajustados: o paciente do cenário `c` dos testes da agenda ganhou valor acordado de 150,00, as chamadas de falta e cancelamento pelo paciente passaram a enviar `cobrar: false`, e `test_marca_realizado_e_falta_depois_do_inicio` passou a procurar o `editar` do agendamento nas duas últimas linhas da auditoria, porque o realizado agora grava depois a criação da cobrança. |
 | Ordem de execução | A numeração das etapas não muda. A partir da 5, a ordem é: **5, 6, 10, 7, 9, 8, 11, 12, 13**. O Google Calendar (10) foi antecipado para logo depois da agenda (6), porque depende de autorização em serviço externo. |
 | Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
 
@@ -75,7 +76,7 @@ Todo o documento usa quatro marcações:
 | Busca de pacientes | Parâmetro único `busca`, sempre por início do texto: só dígitos (sem ponto, traço e espaço) procura CPF; o resto procura nome com `LIKE` escapado. Na collation `en_US.UTF-8` do banco, o índice `ix_paciente_nome_completo` não atende o `LIKE` com prefixo (conferido com `EXPLAIN`), mas atende a ordenação por `lower(nome_completo)` da listagem. O script do banco não foi alterado. |
 | D-E6-1 | Agendamento fora da grade é recusado (422): precisa caber inteiro num único bloco do psicólogo, no horário local, com início e fim na mesma data local. |
 | D-E6-2 | Série recorrente é tudo ou nada. Único lugar com checagem prévia de sobreposição, contra a agenda e entre as ocorrências; o `EXCLUDE` segue como garantia final. |
-| D-E6-3 | `realizado`, `falta` e cancelamento pelo paciente funcionam desde a Etapa 6, sem cobrança. A Etapa 8 volta nessas transições. |
+| D-E6-3 | `realizado`, `falta` e cancelamento pelo paciente funcionam desde a Etapa 6. Desde a Etapa 8, tratam a cobrança na mesma transação. |
 | D-E6-4 | Não se cria nem se remarca para início no passado. `realizado` e `falta` só depois do início. Ambos 422. |
 | D-E6-5 | O administrador tem na agenda o mesmo acesso da secretária, inclusive as mesmas recusas. |
 | D-E6-6 | Série recusada: 422 sempre, `detalhe` com a frase geral e `ocorrencias` com cada data e motivo. O corpo de erro pode trazer campos estruturados além do `detalhe`. |
@@ -99,9 +100,14 @@ Todo o documento usa quatro marcações:
 | D-E7-3 | Ler prontuário ou sessão com conteúdo grava `visualizar` na mesma transação; listagens sem conteúdo não gravam. |
 | D-E7-4 | Prontuário encerrado pode ser reaberto; o histórico fica. Adendo aceito com prontuário encerrado. |
 | Leitura com JOIN | Consultas de leitura podem fazer JOIN com outras tabelas para montar a resposta; cada repositório só escreve na própria tabela (Etapa 7, 01/10). |
-| Versão | A `VERSAO` do `main.py` conta entregas, não o número da etapa: a Etapa 7 é a `0.11.0`, entregue depois da Etapa 10 (`0.10.0`), e a Etapa 9 é a `0.12.0`. |
+| Versão | A `VERSAO` do `main.py` conta entregas, não o número da etapa: a Etapa 7 é a `0.11.0`, entregue depois da Etapa 10 (`0.10.0`), a Etapa 9 é a `0.12.0` e a Etapa 8 é a `0.13.0`. |
 | Erro de criptografia | 500 com "Não foi possível ler os dados protegidos. Avise o suporte do sistema."; o log do servidor guarda só o tipo do erro. |
 | `hoje()` | Movida para `app/tempo.py`, compartilhada por pacientes e pelo módulo clínico. Na Etapa 9, `no_fuso_da_clinica()` foi para o mesmo arquivo, compartilhada pela agenda e pela auditoria. |
+| D-E8-1 | Marcar `realizado` cria a cobrança na mesma transação, com o valor informado ou o acordado do paciente; sem nenhum dos dois, 422. Falta e cancelamento pelo paciente exigem `cobrar`; cancelamento pelo profissional nunca cobra. |
+| D-E8-2 | Secretária vê tudo e mexe em pagamentos e vencimento, sem decidir cobrança. Psicólogo só nas próprias, e é quem decide. Administrador sem CRP: 403. `acesso_administrativo` não amplia o financeiro. |
+| D-E8-3 | Sugestão de cobrança para a tela pré-marcar a decisão; nunca decide. Só o psicólogo do agendamento, só em aberto, sem auditoria. |
+| D-E8-4 | Pagamento com data futura dá 422. |
+| `cobranca_id` | Em toda resposta de agendamento, lido do banco por subconsulta no `COLUNAS`; `null` quer dizer que não existe cobrança. |
 | D-E9-1 | Cada consulta ao log grava `visualizar` / `log_auditoria`, com `entidade_id` nulo, na mesma transação e depois da leitura: aparece só na consulta seguinte. |
 | D-E9-2 | Quem consulta o log vê todas as linhas, inclusive as de prontuário e sessão, que não têm conteúdo clínico. |
 | D-E9-3 | Cada linha do log traz nome e e-mail de quem fez a ação (`LEFT JOIN` com `usuario`; `null` em `login_falho`), e nunca nome de paciente ou de outro registro. |
@@ -118,11 +124,19 @@ Todo o documento usa quatro marcações:
 - Desativar paciente com prontuário em acompanhamento. Hoje não há regra.
 - Exportar o prontuário. A ação `exportar` existe no `log_auditoria`, mas não foi prevista.
 
-**Pendências para a Etapa 8 (Cobranças)**
+**Etapa 8 (cobranças e pagamentos)**
 
-- Voltar nas transições `realizado`, `falta` e cancelamento pelo paciente para gravar a cobrança, ou a decisão de não cobrar (V1), na mesma transação.
-- Faltas e cancelamentos pelo paciente gravados antes da Etapa 8 não terão decisão de cobrança. No banco de desenvolvimento isso não importa.
-- Classificação de cancelamento tardio pela `antecedencia_cancelamento_horas` da configuração.
+- Feito: as transições gravam a cobrança, ou a decisão de não cobrar (V1), na mesma transação; o cancelamento tardio é classificado pela `antecedencia_cancelamento_horas`, na sugestão (D-E8-3).
+- **Regra compartilhada:** `financeiro/regras.py`, funções puras, sem banco, importadas pela agenda e pelo financeiro. A agenda não importa o `ServicoFinanceiro`.
+- **`cobranca_id` por subconsulta:** o `COLUNAS` do `RepositorioAgendamento` ganhou `(SELECT cobranca.id FROM cobranca WHERE cobranca.agendamento_id = agendamento.id)`. Foi preferida ao `LEFT JOIN` e ao `FOR UPDATE OF` porque um só trecho serve aos SELECT, aos `FOR UPDATE` e aos `RETURNING` de INSERT e UPDATE, que não aceitam JOIN. O `uq_cobranca_agendamento` garante no máximo uma linha, achada pelo índice da restrição.
+- **Controle negativo:** o `FOR UPDATE OF c` de cada caminho foi retirado por um momento, um de cada vez:
+  - registrar pagamento: falham os dois pagamentos simultâneos, a redução de valor com a redução chegando antes e o cancelamento com o cancelamento chegando antes;
+  - alterar valor: falha a redução de valor com o pagamento chegando antes;
+  - cancelar: falha o cancelamento com o pagamento chegando antes;
+  - excluir pagamento: nenhum teste falha, e não há teste que possa falhar. Excluir só diminui o total pago, então nenhuma combinação com outro caminho leva a pago acima do valor nem a cobrança cancelada com pagamento. O bloqueio fica, como pede a especificação, e só põe a exclusão na mesma fila dos outros caminhos.
+- **Por que os controles falham sempre, e não às vezes:** o INSERT do pagamento só toma o `FOR KEY SHARE` da chave estrangeira na cobrança, que não conflita com o UPDATE de `valor` ou `cancelada`. Sem o `FOR UPDATE`, nada segura a segunda transação.
+- **Limitação conhecida:** faltas e cancelamentos pelo paciente gravados antes da Etapa 8 ficam sem decisão de cobrança registrada. Não há migração.
+- **Em aberto, para decisão do Erick:** relatórios financeiros (a IA da Etapa 11 vai precisar de números agregados), recibo ou integração com a Receita Saúde, e qualquer coluna nova, como situação da cobrança ou estorno.
 
 **Pendências da Etapa 10 (Google Calendar)**
 
@@ -355,6 +369,7 @@ backend/
 │       ├── clinico/       # prontuário, sessão, adendo, encerramento (Etapa 7)
 │       ├── financeiro/    # cobrança + pagamento          (Etapa 8)
 │       ├── auditoria/     # consulta do log               (Etapa 9)
+│       ├── financeiro/    # cobranças e pagamentos        (Etapa 8)
 │       ├── integracoes/   # Google Calendar               (Etapa 10)
 │       └── ia/            # assistente administrativo     (Etapa 11)
 │           # cada módulo: router.py · schemas.py · servico.py

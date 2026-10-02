@@ -14,10 +14,18 @@ from datetime import datetime
 
 from app.base.repositorio import Linha, RepositorioBase
 
+# cobranca_id reflete sempre o banco: null quer dizer que não existe cobrança.
+# É uma subconsulta, e não um LEFT JOIN, porque o mesmo trecho serve aos SELECT,
+# aos SELECT ... FOR UPDATE (que não aceitam o lado opcional de um LEFT JOIN) e
+# aos RETURNING de INSERT e UPDATE (que não aceitam JOIN). Ela não bloqueia a
+# cobrança, e o uq_cobranca_agendamento garante no máximo uma linha, achada
+# pelo índice dessa restrição.
 COLUNAS = (
     "id, paciente_id, psicologo_id, inicio, fim, modalidade, status, cancelado_em, "
     "origem_cancelamento, grupo_recorrencia_id, google_event_id, google_sincronizado_em, "
-    "criado_em, atualizado_em"
+    "criado_em, atualizado_em, "
+    "(SELECT cobranca.id FROM cobranca WHERE cobranca.agendamento_id = agendamento.id) "
+    "AS cobranca_id"
 )
 
 SQL_BUSCAR_POR_ID = f"SELECT {COLUNAS} FROM agendamento WHERE id = %s"

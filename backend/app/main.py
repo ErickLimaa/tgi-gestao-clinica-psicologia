@@ -1,6 +1,6 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 9: consulta do log de auditoria. A versão conta entregas, não o número da etapa.
+Etapa 8: cobranças e pagamentos. A versão conta entregas, não o número da etapa.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -24,6 +24,7 @@ from app.modulos.auditoria.router import router as router_auditoria
 from app.modulos.auth.router import router as router_auth
 from app.modulos.clinico.router import router as router_clinico
 from app.modulos.configuracao.router import router as router_configuracao
+from app.modulos.financeiro.router import router as router_financeiro
 from app.modulos.integracoes.router import router as router_integracoes
 from app.modulos.pacientes.router import router as router_pacientes
 from app.modulos.usuarios.router import router as router_usuarios
@@ -43,7 +44,7 @@ MENSAGENS_HTTP = {
 MENSAGEM_HTTP_GENERICA = "Não foi possível atender a requisição."
 
 log = logging.getLogger(__name__)
-VERSAO = "0.12.0"
+VERSAO = "0.13.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -162,6 +163,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_integracoes)
     app.include_router(router_clinico)
     app.include_router(router_auditoria)
+    app.include_router(router_financeiro)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():

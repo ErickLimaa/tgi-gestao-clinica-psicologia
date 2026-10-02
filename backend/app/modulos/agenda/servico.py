@@ -14,15 +14,21 @@
 - A sobreposição é garantida pelo EXCLUDE do banco. Só a série recorrente
   checa antes, para listar todas as datas com problema (D-E6-2).
 - Toda escrita grava auditoria na mesma transação.
+- Realizado cria a cobrança (D-E8-1). Falta e cancelamento pelo paciente criam
+  a cobrança quando o psicólogo decide cobrar; sem cobrança, a decisão é
+  definitiva (V1). Status, cobrança e as duas auditorias ficam na mesma
+  transação: se a cobrança falhar, o status não muda.
 
-Este serviço usa os repositórios de pacientes, usuários, configuração e
-prontuário, nunca os serviços desses módulos. Um módulo importa o repositório de outro, e assim
-não há import circular.
+Este serviço usa os repositórios de pacientes, usuários, configuração,
+prontuário e cobrança, nunca os serviços desses módulos. Um módulo importa o
+repositório de outro, e assim não há import circular. A regra do valor da
+cobrança vem de financeiro/regras.py, a mesma usada pelo financeiro.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import uuid4
 
 from app import config as modulo_config
@@ -42,6 +48,8 @@ from app.modulos.configuracao.repositorio import (
     RepositorioConfiguracaoAtendimento,
     RepositorioHorarioAtendimento,
 )
+from app.modulos.financeiro.regras import valor_da_cobranca
+from app.modulos.financeiro.repositorio import RepositorioCobranca
 from app.modulos.pacientes.repositorio import RepositorioPaciente
 from app.modulos.usuarios.repositorio import RepositorioUsuario
 from app.tempo import no_fuso_da_clinica
@@ -134,6 +142,7 @@ class ServicoAgenda(ServicoBase):
         self.configuracoes = RepositorioConfiguracaoAtendimento(conexao)
         self.horarios = RepositorioHorarioAtendimento(conexao)
         self.prontuarios = RepositorioProntuario(conexao)
+        self.cobrancas = RepositorioCobranca(conexao)
 
     # ------------------------------------------------------------------
     # Leitura
@@ -304,7 +313,19 @@ class ServicoAgenda(ServicoBase):
             raise Conflito("Este agendamento já está confirmado.")
         return self._mudar_status(agendamento_id, "confirmado")
 
-    def cancelar(self, agendamento_id: str, origem: str) -> Linha:
+    def cancelar(
+        self,
+        agendamento_id: str,
+        origem: str,
+        *,
+        cobrar: bool | None = None,
+        valor: Decimal | None = None,
+        data_vencimento: date | None = None,
+    ) -> Linha:
+        """Pelo paciente, com a decisão de cobrança (V1). Pelo profissional, nunca cobra.
+
+        O schema já garante que `cobrar` vem só, e sempre, no cancelamento pelo paciente.
+        """
         self.exigir_autenticacao()
         atual = self._bloquear_ou_404(agendamento_id)
         if origem == "paciente":
@@ -312,16 +333,21 @@ class ServicoAgenda(ServicoBase):
         else:
             self._exigir_escrita_na_agenda(str(atual["psicologo_id"]))
         self._recusar_estado_final(atual)
+        valor_cobrado = self._valor_cobrado(atual, valor) if cobrar else None
 
-        # Etapa 8: o cancelamento pelo paciente passará a gravar aqui, na mesma
-        # transação, a decisão de cobrança da V1. Hoje nenhuma cobrança é criada.
         cancelado = self.agendamentos.cancelar(agendamento_id, origem)
         if cancelado is None:
             raise Conflito(MENSAGEM_SIMULTANEO)
         self.registrar_auditoria("editar", ENTIDADE, agendamento_id)
-        return cancelado
+        return self._com_cobranca(cancelado, valor_cobrado, data_vencimento)
 
-    def marcar_realizado(self, agendamento_id: str) -> Linha:
+    def marcar_realizado(
+        self,
+        agendamento_id: str,
+        *,
+        valor: Decimal | None = None,
+        data_vencimento: date | None = None,
+    ) -> Linha:
         self.exigir_autenticacao()
         atual = self._bloquear_ou_404(agendamento_id)
         self._exigir_psicologo_do_atendimento(atual)
@@ -337,19 +363,28 @@ class ServicoAgenda(ServicoBase):
                 "O prontuário deste paciente está encerrado. "
                 "Não é possível marcar o atendimento como realizado."
             )
-        # Etapa 8: o atendimento realizado passará a gerar aqui, na mesma
-        # transação, a cobrança da sessão. Hoje nenhuma cobrança é criada.
-        return self._mudar_status(agendamento_id, "realizado")
+        # D-E8-1: o atendimento realizado sempre gera cobrança
+        valor_cobrado = self._valor_cobrado(atual, valor)
+        realizado = self._mudar_status(agendamento_id, "realizado")
+        return self._com_cobranca(realizado, valor_cobrado, data_vencimento)
 
-    def marcar_falta(self, agendamento_id: str) -> Linha:
+    def marcar_falta(
+        self,
+        agendamento_id: str,
+        *,
+        cobrar: bool,
+        valor: Decimal | None = None,
+        data_vencimento: date | None = None,
+    ) -> Linha:
+        """Com cobrar falso, nenhuma cobrança é criada, nem depois (V1)."""
         self.exigir_autenticacao()
         atual = self._bloquear_ou_404(agendamento_id)
         self._exigir_psicologo_do_atendimento(atual)
         self._recusar_estado_final(atual)
         self._recusar_antes_do_inicio(atual, "falta")
-        # Etapa 8: a falta passará a gravar aqui, na mesma transação, a decisão
-        # de cobrança da V1. Hoje nenhuma cobrança é criada.
-        return self._mudar_status(agendamento_id, "falta")
+        valor_cobrado = self._valor_cobrado(atual, valor) if cobrar else None
+        com_falta = self._mudar_status(agendamento_id, "falta")
+        return self._com_cobranca(com_falta, valor_cobrado, data_vencimento)
 
     # ------------------------------------------------------------------
     # Permissões
@@ -460,6 +495,31 @@ class ServicoAgenda(ServicoBase):
                 f"Este agendamento já foi {DESCRICAO_STATUS_FINAL[status]} "
                 "e não pode mais ser alterado."
             )
+
+    def _valor_cobrado(self, agendamento: Linha, informado: Decimal | None) -> Decimal:
+        """O valor informado, senão o acordado do paciente, senão 422 (D-E8-1).
+
+        Conferido antes de mudar o status, para recusar sem gravar nada.
+        """
+        paciente = self.pacientes.buscar_por_id(str(agendamento["paciente_id"]))
+        return valor_da_cobranca(informado, paciente["valor_sessao_acordado"])
+
+    def _com_cobranca(
+        self, agendamento: Linha, valor: Decimal | None, data_vencimento: date | None
+    ) -> Linha:
+        """Cria a cobrança na mesma transação da transição, quando há valor a cobrar.
+
+        Se a gravação falhar (por exemplo, o agendamento já tem cobrança), o
+        erro desfaz a transação inteira, e o status não muda. A auditoria da
+        cobrança é a segunda linha da transição, depois do editar do agendamento.
+        """
+        if valor is None:
+            return agendamento
+        cobranca = self.cobrancas.inserir(
+            agendamento_id=str(agendamento["id"]), valor=valor, data_vencimento=data_vencimento
+        )
+        self.registrar_auditoria("criar", "cobranca", str(cobranca["id"]))
+        return {**agendamento, "cobranca_id": cobranca["id"]}
 
     def _mudar_status(self, agendamento_id: str, status: str) -> Linha:
         alterado = self.agendamentos.alterar_status(agendamento_id, status)

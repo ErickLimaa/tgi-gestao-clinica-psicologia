@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time as relogio
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -76,7 +77,8 @@ def c(conexao):
     """Cenário comum: duas psicólogas com grade, uma paciente e os demais perfis.
 
     Ana e Bruno não têm acesso administrativo. Carla é psicóloga com acesso
-    administrativo (D-E6-7).
+    administrativo (D-E6-7). A paciente tem valor de sessão acordado, para o
+    realizado criar a cobrança sem precisar informar o valor (D-E8-1).
     """
     ana = criar_psicologo(conexao)
     bruno = criar_psicologo(conexao, email="bruno@clinica.com", crp="06/222")
@@ -91,7 +93,7 @@ def c(conexao):
         carla=carla,
         secretaria=criar_usuario(conexao, email="maria@clinica.com"),
         admin=criar_admin(conexao, email="admin@clinica.com"),
-        paciente=gravar_paciente(conexao),
+        paciente=gravar_paciente(conexao, valor_sessao_acordado=Decimal("150.00")),
     )
 
 
@@ -617,7 +619,8 @@ def test_confirma(cliente, conexao, c):
 def test_cancela_gravando_data_e_origem(cliente, conexao, c, origem, quem):
     criado = agendar_ok(cliente, c, local(SEGUNDA, "09:00"))
 
-    resposta = acao(cliente, criado["id"], "cancelar", getattr(c, quem), origem=origem)
+    decisao = {"cobrar": False} if origem == "paciente" else {}
+    resposta = acao(cliente, criado["id"], "cancelar", getattr(c, quem), origem=origem, **decisao)
 
     assert resposta.status_code == 200, resposta.text
     cancelado = resposta.json()
@@ -640,15 +643,17 @@ def test_cancelar_exige_origem_valida(cliente, c):
 @pytest.mark.parametrize("marcacao, status", [("realizado", "realizado"), ("falta", "falta")])
 def test_marca_realizado_e_falta_depois_do_inicio(cliente, conexao, c, marcacao, status):
     passado = gravar_no_passado(conexao, c)
+    decisao = {"cobrar": False} if marcacao == "falta" else {}
 
-    resposta = acao(cliente, passado["id"], marcacao, c.ana)
+    resposta = acao(cliente, passado["id"], marcacao, c.ana, **decisao)
 
     assert resposta.status_code == 200, resposta.text
     assert resposta.json()["status"] == status
-    assert auditoria(conexao)[-1] == {
+    # Desde a Etapa 8, o realizado grava depois a criação da cobrança
+    assert {
         "acao": "editar", "entidade": "agendamento", "entidade_id": passado["id"],
         "usuario_id": str(c.ana["id"]),
-    }
+    } in auditoria(conexao)[-2:]
 
 
 def test_confirmado_tambem_pode_ser_realizado(cliente, conexao, c):
@@ -662,8 +667,9 @@ def test_confirmado_tambem_pode_ser_realizado(cliente, conexao, c):
 @pytest.mark.parametrize("marcacao", ["realizado", "falta"])
 def test_recusa_realizado_e_falta_antes_do_inicio(cliente, c, marcacao):
     futuro = agendar_ok(cliente, c, local(SEGUNDA, "09:00"))
+    decisao = {"cobrar": False} if marcacao == "falta" else {}
 
-    resposta = acao(cliente, futuro["id"], marcacao, c.ana)
+    resposta = acao(cliente, futuro["id"], marcacao, c.ana, **decisao)
 
     assert resposta.status_code == 422
     assert resposta.json()["detalhe"] == (
@@ -679,9 +685,9 @@ def test_recusa_qualquer_mudanca_a_partir_de_estado_final(cliente, conexao, c, s
     tentativas = [
         acao(cliente, identificador, "confirmar", c.ana),
         acao(cliente, identificador, "cancelar", c.ana, origem="profissional"),
-        acao(cliente, identificador, "cancelar", c.ana, origem="paciente"),
+        acao(cliente, identificador, "cancelar", c.ana, origem="paciente", cobrar=False),
         acao(cliente, identificador, "realizado", c.ana),
-        acao(cliente, identificador, "falta", c.ana),
+        acao(cliente, identificador, "falta", c.ana, cobrar=False),
         cliente.patch(f"/api/agendamentos/{identificador}",
                       json={"modalidade": "online", "atualizado_em": final["atualizado_em"]},
                       headers=token_de(c.ana)),
@@ -715,7 +721,7 @@ def test_falta_com_prontuario_encerrado_e_permitida(cliente, conexao, c):
     gravar_prontuario(conexao, c, "encerrado")
     passado = gravar_no_passado(conexao, c)
 
-    resposta = acao(cliente, passado["id"], "falta", c.ana)
+    resposta = acao(cliente, passado["id"], "falta", c.ana, cobrar=False)
 
     assert resposta.status_code == 200, resposta.text
 
@@ -781,8 +787,8 @@ def test_gestor_nao_toma_decisao_clinica_no_atendimento_de_outro(cliente, conexa
 
     tentativas = [
         acao(cliente, passado["id"], "realizado", quem),
-        acao(cliente, passado["id"], "falta", quem),
-        acao(cliente, passado["id"], "cancelar", quem, origem="paciente"),
+        acao(cliente, passado["id"], "falta", quem, cobrar=False),
+        acao(cliente, passado["id"], "cancelar", quem, origem="paciente", cobrar=False),
     ]
 
     assert [t.status_code for t in tentativas] == [403] * 3
@@ -821,7 +827,7 @@ def test_psicologo_nao_mexe_na_agenda_de_outro(cliente, c):
                       headers=token_de(c.bruno)),
         acao(cliente, identificador, "confirmar", c.bruno),
         acao(cliente, identificador, "cancelar", c.bruno, origem="profissional"),
-        acao(cliente, identificador, "cancelar", c.bruno, origem="paciente"),
+        acao(cliente, identificador, "cancelar", c.bruno, origem="paciente", cobrar=False),
     ]
 
     assert [t.status_code for t in tentativas] == [403] * 5

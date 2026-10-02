@@ -7,11 +7,13 @@ vieram. A regra vale para início, fim e para os filtros da listagem (D-E6-8).
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
+from app.modulos.financeiro.schemas import valor_da_cobranca_valido
 from app.modulos.integracoes.schemas import SincronizacaoGoogle
 from app.tempo import no_fuso_da_clinica
 
@@ -104,8 +106,93 @@ class AgendamentoAlterar(BaseModel):
         return _nao_pode_ser_nulo(valor, "modalidade")
 
 
+# --------------------------------------------------------------------------
+# Transições com decisão de cobrança (Etapa 8)
+# --------------------------------------------------------------------------
+
+MENSAGEM_SEM_COBRANCA_PROFISSIONAL = (
+    "O cancelamento pelo profissional nunca gera cobrança. Não envie cobrar, valor nem vencimento."
+)
+
+
+def _so_quando_cobrado(valor, info: ValidationInfo):
+    """V1: valor e vencimento só fazem sentido quando o psicólogo decidiu cobrar."""
+    if valor is not None and info.data.get("cobrar") is not True:
+        raise ValueError("Valor e vencimento só podem ser enviados quando houver cobrança.")
+    return valor
+
+
+class RealizadoCriar(BaseModel):
+    """D-E8-1: sem valor, vale o valor acordado do paciente. O vencimento é opcional."""
+
+    valor: Decimal | None = None
+    data_vencimento: date | None = None
+
+    @field_validator("valor")
+    @classmethod
+    def _validar_valor(cls, valor: Decimal | None) -> Decimal | None:
+        return valor_da_cobranca_valido(valor)
+
+
+class FaltaCriar(BaseModel):
+    """O psicólogo decide se cobra a falta. Sem cobrança, a decisão é definitiva (V1)."""
+
+    # validate_default: sem o campo, a mensagem diz o que falta, apontando o campo
+    cobrar: bool | None = Field(default=None, validate_default=True)
+    valor: Decimal | None = None
+    data_vencimento: date | None = None
+
+    @field_validator("cobrar")
+    @classmethod
+    def _validar_cobrar(cls, valor: bool | None) -> bool:
+        if valor is None:
+            raise ValueError("Informe se a falta será cobrada.")
+        return valor
+
+    @field_validator("valor")
+    @classmethod
+    def _validar_valor(cls, valor: Decimal | None, info: ValidationInfo) -> Decimal | None:
+        return _so_quando_cobrado(valor_da_cobranca_valido(valor), info)
+
+    @field_validator("data_vencimento")
+    @classmethod
+    def _validar_vencimento(cls, valor: date | None, info: ValidationInfo) -> date | None:
+        return _so_quando_cobrado(valor, info)
+
+
 class CancelamentoCriar(BaseModel):
+    """Pelo paciente, cobrar é obrigatório. Pelo profissional, nunca há cobrança."""
+
     origem: OrigemCancelamento
+    # validate_default: o validador roda também quando o campo não vem, para
+    # exigir a decisão no cancelamento pelo paciente.
+    cobrar: bool | None = Field(default=None, validate_default=True)
+    valor: Decimal | None = None
+    data_vencimento: date | None = None
+
+    @field_validator("cobrar")
+    @classmethod
+    def _validar_cobrar(cls, valor: bool | None, info: ValidationInfo) -> bool | None:
+        origem = info.data.get("origem")
+        if origem == "profissional" and valor is not None:
+            raise ValueError(MENSAGEM_SEM_COBRANCA_PROFISSIONAL)
+        if origem == "paciente" and valor is None:
+            raise ValueError("Informe se o cancelamento pelo paciente será cobrado.")
+        return valor
+
+    @field_validator("valor")
+    @classmethod
+    def _validar_valor(cls, valor: Decimal | None, info: ValidationInfo) -> Decimal | None:
+        if valor is not None and info.data.get("origem") == "profissional":
+            raise ValueError(MENSAGEM_SEM_COBRANCA_PROFISSIONAL)
+        return _so_quando_cobrado(valor_da_cobranca_valido(valor), info)
+
+    @field_validator("data_vencimento")
+    @classmethod
+    def _validar_vencimento(cls, valor: date | None, info: ValidationInfo) -> date | None:
+        if valor is not None and info.data.get("origem") == "profissional":
+            raise ValueError(MENSAGEM_SEM_COBRANCA_PROFISSIONAL)
+        return _so_quando_cobrado(valor, info)
 
 
 class AgendamentoResposta(BaseModel):
@@ -121,6 +208,9 @@ class AgendamentoResposta(BaseModel):
     grupo_recorrencia_id: UUID | None
     criado_em: datetime
     atualizado_em: datetime
+    # Cobrança do agendamento, lida do banco em toda resposta. Null quer dizer
+    # que não existe cobrança, nunca que a informação ficou de fora.
+    cobranca_id: UUID | None
     # Resultado do envio ao Google (D-E10-7). Vem nas operações que mudam o
     # Google: criar, série, alterar e cancelar. Nas demais, null.
     google: SincronizacaoGoogle | None = None

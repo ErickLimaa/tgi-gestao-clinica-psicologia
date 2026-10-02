@@ -32,6 +32,8 @@ from app.modulos.agenda.schemas import (
     AgendamentoCriar,
     AgendamentoResposta,
     CancelamentoCriar,
+    FaltaCriar,
+    RealizadoCriar,
     SerieCriar,
     Status,
 )
@@ -175,9 +177,19 @@ def cancelar(
     usuario: UsuarioLogado = Depends(usuario_atual),
     http: httpx.Client = Depends(obter_cliente_http),
 ):
-    """Cancela. Pelo paciente, só o psicólogo do atendimento. O evento sai do Google."""
+    """Cancela. O evento sai do Google.
+
+    Pelo paciente, só o psicólogo do atendimento, com `cobrar` obrigatório; com
+    `cobrar` verdadeiro, cria a cobrança. Pelo profissional, nunca há cobrança.
+    """
     agenda = _servico(conexao, usuario, request)
-    agenda.cancelar(str(agendamento_id), dados.origem)
+    agenda.cancelar(
+        str(agendamento_id),
+        dados.origem,
+        cobrar=dados.cobrar,
+        valor=dados.valor,
+        data_vencimento=dados.data_vencimento,
+    )
     return _sincronizar(agenda, http, [str(agendamento_id)])[0]
 
 
@@ -186,18 +198,34 @@ def marcar_realizado(
     conexao: Conexao,
     agendamento_id: UUID,
     request: Request,
+    dados: RealizadoCriar | None = None,
     usuario: UsuarioLogado = Depends(usuario_atual),
 ):
-    """Marca o atendimento como realizado. Só o psicólogo do atendimento. Nada muda no Google."""
-    return _servico(conexao, usuario, request).marcar_realizado(str(agendamento_id))
+    """Marca o atendimento como realizado e cria a cobrança. Só o psicólogo do atendimento.
+
+    Sem `valor`, vale o valor acordado do paciente. Nada muda no Google.
+    """
+    dados = dados or RealizadoCriar()
+    return _servico(conexao, usuario, request).marcar_realizado(
+        str(agendamento_id), valor=dados.valor, data_vencimento=dados.data_vencimento
+    )
 
 
 @router.post("/{agendamento_id}/falta", response_model=AgendamentoResposta)
 def marcar_falta(
     conexao: Conexao,
     agendamento_id: UUID,
+    dados: FaltaCriar,
     request: Request,
     usuario: UsuarioLogado = Depends(usuario_atual),
 ):
-    """Marca falta do paciente. Só o psicólogo do atendimento. Nada muda no Google."""
-    return _servico(conexao, usuario, request).marcar_falta(str(agendamento_id))
+    """Marca falta do paciente, com a decisão de cobrança. Só o psicólogo do atendimento.
+
+    Com `cobrar` falso, nenhuma cobrança é criada, nem depois (V1). Nada muda no Google.
+    """
+    return _servico(conexao, usuario, request).marcar_falta(
+        str(agendamento_id),
+        cobrar=dados.cobrar,
+        valor=dados.valor,
+        data_vencimento=dados.data_vencimento,
+    )
