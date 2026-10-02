@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.config import carregar
@@ -86,6 +86,40 @@ def test_erro_de_negocio_vira_resposta_json(erro, status):
 
     assert resposta.status_code == status
     assert resposta.json() == {"detalhe": "mensagem de teste"}
+
+
+# --------------------------------------------------------------------------
+# 2a. Erros HTTP do Starlette também saem no formato da regra 11
+# --------------------------------------------------------------------------
+
+
+def test_rota_inexistente_da_404_no_formato_padrao():
+    resposta = TestClient(criar_app(carregar({}))).get("/api/nao-existe")
+
+    assert resposta.status_code == 404
+    assert resposta.json() == {"detalhe": "Endereço não encontrado."}
+
+
+def test_metodo_nao_permitido_da_405_no_formato_padrao():
+    resposta = TestClient(criar_app(carregar({}))).delete("/api/saude")
+
+    assert resposta.status_code == 405
+    assert resposta.json() == {"detalhe": "Esta operação não é permitida neste endereço."}
+    assert resposta.headers["allow"] == "GET"
+
+
+def test_outro_erro_http_usa_mensagem_generica_sem_texto_original():
+    app = FastAPI()
+    registrar_tratadores(app)
+
+    @app.get("/teste")
+    def rota_de_teste():
+        raise HTTPException(status_code=418, detail="I'm a teapot")
+
+    resposta = TestClient(app).get("/teste")
+
+    assert resposta.status_code == 418
+    assert resposta.json() == {"detalhe": "Não foi possível atender a requisição."}
 
 
 # --------------------------------------------------------------------------

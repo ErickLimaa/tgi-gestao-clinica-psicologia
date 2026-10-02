@@ -14,6 +14,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import db
 from app.config import Config, config
@@ -31,6 +32,15 @@ from app.seguranca.cripto import ErroCriptografia
 TITULO = "Sistema de Gestão para Clínicas de Psicologia"
 
 MENSAGEM_ERRO_CRIPTOGRAFIA = "Não foi possível ler os dados protegidos. Avise o suporte do sistema."
+
+# Erros HTTP do próprio Starlette, que não passam pelos erros de negócio:
+# rota inexistente, método não permitido e afins. O texto original vem em
+# inglês, então a resposta usa a mensagem daqui, pelo código.
+MENSAGENS_HTTP = {
+    404: "Endereço não encontrado.",
+    405: "Esta operação não é permitida neste endereço.",
+}
+MENSAGEM_HTTP_GENERICA = "Não foi possível atender a requisição."
 
 log = logging.getLogger(__name__)
 VERSAO = "0.12.0"
@@ -52,6 +62,18 @@ def registrar_tratadores(app: FastAPI) -> None:
         erros = [_erro_de_validacao(erro) for erro in exc.errors()]
         detalhe = erros[0]["mensagem"] if erros else "Os dados enviados são inválidos."
         return JSONResponse(status_code=422, content={"detalhe": detalhe, "erros": erros})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def tratar_erro_http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        """404, 405 e os demais erros HTTP do Starlette, no formato da regra 11.
+
+        Os cabeçalhos do erro são mantidos, como o Allow do 405.
+        """
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detalhe": MENSAGENS_HTTP.get(exc.status_code, MENSAGEM_HTTP_GENERICA)},
+            headers=exc.headers,
+        )
 
     @app.exception_handler(ErroCriptografia)
     async def tratar_erro_criptografia(request: Request, exc: ErroCriptografia) -> JSONResponse:

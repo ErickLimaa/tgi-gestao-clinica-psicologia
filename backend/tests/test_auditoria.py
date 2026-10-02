@@ -445,3 +445,5 @@ def test_cada_pagina_consultada_grava_uma_linha(cliente, conexao, c):
 def test_nao_existe_rota_de_escrita(cliente, conexao, c, metodo):
     resposta = getattr(cliente, metodo)(CAMINHO, headers=token_de(c.admin))
     assert resposta.status_code == 405
+    assert resposta.json() == {"detalhe": "Esta operação não é permitida neste endereço."}
+    assert resposta.headers["allow"] == "GET"

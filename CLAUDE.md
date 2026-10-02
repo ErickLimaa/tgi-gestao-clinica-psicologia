@@ -104,6 +104,10 @@ explicando o problema que resolve e o impacto na complexidade.
     Falha de criptografia (chave trocada ou dado corrompido) responde 500 com
     "Não foi possível ler os dados protegidos. Avise o suporte do sistema.", e o log
     do servidor registra só o tipo do erro, nunca conteúdo nem chave.
+    Os erros HTTP do próprio Starlette também saem nesse formato, com mensagem em
+    português escolhida pelo código: 404 "Endereço não encontrado.", 405 "Esta
+    operação não é permitida neste endereço." e, nos demais, "Não foi possível atender
+    a requisição.". O texto original, em inglês, não vai para a resposta.
     O tratador está em `app/main.py`, e as mensagens são escritas para o usuário.
 
 ## Regras de negócio já decididas
