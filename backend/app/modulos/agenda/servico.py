@@ -36,7 +36,6 @@ from app.modulos.agenda.schemas import (
     AgendamentoAlterar,
     AgendamentoCriar,
     SerieCriar,
-    no_fuso_da_clinica,
 )
 from app.modulos.clinico.repositorio import RepositorioProntuario
 from app.modulos.configuracao.repositorio import (
@@ -45,6 +44,7 @@ from app.modulos.configuracao.repositorio import (
 )
 from app.modulos.pacientes.repositorio import RepositorioPaciente
 from app.modulos.usuarios.repositorio import RepositorioUsuario
+from app.tempo import no_fuso_da_clinica
 
 ENTIDADE = "agendamento"
 

@@ -12,8 +12,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationInfo, field_validator
 
-from app import config as modulo_config
 from app.modulos.integracoes.schemas import SincronizacaoGoogle
+from app.tempo import no_fuso_da_clinica
 
 Modalidade = Literal["presencial", "online"]
 Status = Literal["agendado", "confirmado", "realizado", "cancelado", "falta"]
@@ -21,13 +21,6 @@ OrigemCancelamento = Literal["paciente", "profissional"]
 Frequencia = Literal["semanal", "quinzenal"]
 
 MENSAGEM_FIM_ANTES_DO_INICIO = "O fim do atendimento deve ser depois do início."
-
-
-def no_fuso_da_clinica(valor: datetime | None) -> datetime | None:
-    """Data e hora sem fuso recebem o fuso da clínica."""
-    if valor is None or valor.tzinfo is not None:
-        return valor
-    return valor.replace(tzinfo=modulo_config.config.fuso)
 
 
 def _nao_pode_ser_nulo(valor, rotulo: str):

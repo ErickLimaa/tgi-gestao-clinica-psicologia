@@ -43,6 +43,7 @@ Todo o documento usa quatro marcações:
 | Etapa 6 | Concluída em 29/09: módulo `agenda` (agendamento, série recorrente e transições), 323 testes aprovados no total no banco local (88 novos). Especificação em `docs/ETAPA6.md`. Comportamentos de implementação: na edição, se só o início vier, o fim acompanha, mantendo a duração; psicólogo sem configuração precisa informar o fim (422). A colisão entre ocorrências da mesma série é inalcançável pela API, porque a D-E6-1 prende o atendimento a um dia e o passo é de 7 ou 14 dias, então ela é testada direto na função. |
 | Etapa 10 | Concluída em 30/09: módulo `integracoes` (Google Calendar), `app/seguranca/cripto.py` e a correção do momento do commit (D-E10-5), 380 testes aprovados no total no banco local (57 novos). Especificação em `docs/ETAPA10.md`. Cada proteção central foi conferida retirando-a por um momento: sem os `efetivar()`, sem o `scope="function"`, com relógios diferentes na gravação do envio e com o `ler_token` aceitando `finalidade`, o teste correspondente falha. |
 | Etapa 7 | Concluída em 01/10, versão `0.11.0`: módulo `clinico` (prontuário, encerramento, sessão e adendo), com as seis colunas clínicas cifradas, e `app/tempo.py`. 424 testes aprovados no total no banco local (44 novos). Especificação em `docs/ETAPA7.md`. Também corrigidos dois testes da Etapa 10 que dependiam de o `.env` não configurar o Google; agora eles desligam o Google explicitamente. |
+| Etapa 9 | Concluída em 02/10, versão `0.12.0`: consulta do log de auditoria (`GET /api/auditoria`), acrescentada ao `RepositorioAuditoria` que já gravava o log, e `no_fuso_da_clinica()` movida da agenda para `app/tempo.py`, sem mudar o comportamento. 474 testes aprovados no total no banco local (47 novos). Especificação em `docs/ETAPA9.md`. |
 | Ordem de execução | A numeração das etapas não muda. A partir da 5, a ordem é: **5, 6, 10, 7, 9, 8, 11, 12, 13**. O Google Calendar (10) foi antecipado para logo depois da agenda (6), porque depende de autorização em serviço externo. |
 | Validação | O PyPI não será liberado. Eu escrevo o código e os testes, e o grupo roda localmente e devolve os resultados. |
 
@@ -98,9 +99,13 @@ Todo o documento usa quatro marcações:
 | D-E7-3 | Ler prontuário ou sessão com conteúdo grava `visualizar` na mesma transação; listagens sem conteúdo não gravam. |
 | D-E7-4 | Prontuário encerrado pode ser reaberto; o histórico fica. Adendo aceito com prontuário encerrado. |
 | Leitura com JOIN | Consultas de leitura podem fazer JOIN com outras tabelas para montar a resposta; cada repositório só escreve na própria tabela (Etapa 7, 01/10). |
-| Versão | A `VERSAO` do `main.py` conta entregas, não o número da etapa: a Etapa 7 é a `0.11.0`, entregue depois da Etapa 10 (`0.10.0`). |
+| Versão | A `VERSAO` do `main.py` conta entregas, não o número da etapa: a Etapa 7 é a `0.11.0`, entregue depois da Etapa 10 (`0.10.0`), e a Etapa 9 é a `0.12.0`. |
 | Erro de criptografia | 500 com "Não foi possível ler os dados protegidos. Avise o suporte do sistema."; o log do servidor guarda só o tipo do erro. |
-| `hoje()` | Movida para `app/tempo.py`, compartilhada por pacientes e pelo módulo clínico. |
+| `hoje()` | Movida para `app/tempo.py`, compartilhada por pacientes e pelo módulo clínico. Na Etapa 9, `no_fuso_da_clinica()` foi para o mesmo arquivo, compartilhada pela agenda e pela auditoria. |
+| D-E9-1 | Cada consulta ao log grava `visualizar` / `log_auditoria`, com `entidade_id` nulo, na mesma transação e depois da leitura: aparece só na consulta seguinte. |
+| D-E9-2 | Quem consulta o log vê todas as linhas, inclusive as de prontuário e sessão, que não têm conteúdo clínico. |
+| D-E9-3 | Cada linha do log traz nome e e-mail de quem fez a ação (`LEFT JOIN` com `usuario`; `null` em `login_falho`), e nunca nome de paciente ou de outro registro. |
+| Consulta do log | Só com `acesso_administrativo`. Filtros por usuário, ação, entidade, registro, origem e período semiaberto (`ate` antes de `de` dá 422, só na auditoria). Ordem por `id` decrescente, cursor `antes_de`, `limite` de 1 a 200 (padrão 50), busca de `limite + 1` linhas para preencher `proximo`. Sem `OFFSET` e sem `count(*)`. |
 
 **Resolvido na Etapa 6:** a corrida entre desativar o paciente e agendar. A criação e a edição leem o paciente com `FOR SHARE`, que conflita com o `FOR UPDATE` da desativação. O mesmo vale para o psicólogo em `usuario`, contra as escritas na grade. Os dois testes de concorrência falham quando o bloqueio correspondente é retirado.
 
@@ -126,6 +131,13 @@ Todo o documento usa quatro marcações:
 - **Limitação conhecida:** na troca de psicólogo, se a exclusão do evento na agenda do anterior falhar, o agendamento fica pendente, e o reenvio cria o evento na agenda do novo, mas o evento antigo sobra na agenda do anterior. O modelo não guarda em qual agenda o evento está. Não impede nada; o anterior pode apagá-lo à mão.
 - **Teste alterado:** `test_configuracao_aceita_producao`, em `tests/test_base.py`, passou a informar `CHAVES_CRIPTOGRAFIA`, que se tornou obrigatória em produção nesta etapa. O teste continua provando a mesma coisa: a configuração completa de produção é aceita.
 - Os três pontos em aberto da especificação foram decididos como estavam: D-E10-10, D-E10-11 e D-E10-12.
+
+**Etapa 9 (consulta do log de auditoria)**
+
+- **Correção da especificação:** a `ETAPA9.md` dizia que a ordem por `id` é estável porque o `id` cresce a cada inclusão. Não é bem assim, e a afirmação foi corrigida.
+- **Limitação conhecida (ordem por `id`):** o `id` é reservado no INSERT, mas a linha só fica visível no commit. Exemplo: a transação A recebe o id 100 e demora a fazer o commit; a transação B recebe o 101 e faz o commit antes. Quem consulta nesse intervalo vê o 101 e não vê o 100. Se a navegação já desceu abaixo de 100 quando A fizer o commit, o 100 não aparece nas páginas seguintes, só numa consulta nova. Pelo mesmo motivo, `ocorrido_em` (o `now()` do início da transação) pode ficar fora de ordem em relação ao `id`. O risco se limita a transações em andamento durante a consulta, e as do sistema são curtas. O `OFFSET` teria o mesmo problema, além de repetir e pular linhas. Não há correção prevista.
+- **Índice:** o `ix_log_auditoria_usuario_data` é `(usuario_id, ocorrido_em)`, e a ordem é por `id`. Com filtro por usuário, o banco usa o índice e ordena depois; sem filtro, percorre a chave primária de trás para frente. Basta para o volume do TGI, e o script do banco não foi alterado.
+- **Em aberto, para decisão do Erick:** exportar o log (a R11 diz que não agora), prazo de guarda do log e cada usuário ver as próprias ações.
 
 **Em aberto na agenda, para decisão do Erick quando surgirem**
 

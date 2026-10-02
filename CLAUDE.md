@@ -46,9 +46,10 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   montar a resposta, como o nome do paciente na lista de prontuários. Cada repositório
   só **escreve** na própria tabela.
 - **Versão** (`VERSAO` em `app/main.py`): conta entregas, não o número da etapa. A
-  Etapa 10 foi a `0.10.0`, e a Etapa 7, entregue depois dela, a `0.11.0`.
-- **Datas no fuso da clínica:** `hoje()` fica em `app/tempo.py`, compartilhada pelos
-  módulos.
+  Etapa 10 foi a `0.10.0`, a Etapa 7, entregue depois dela, a `0.11.0`, e a Etapa 9,
+  a `0.12.0`.
+- **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
+  `app/tempo.py`, compartilhadas pelos módulos.
 
 ## Decisões técnicas fechadas
 
@@ -290,6 +291,41 @@ explicando o problema que resolve e o impacto na complexidade.
   marcar `realizado` (V4) o leem com `FOR SHARE`, pelo `RepositorioProntuario`.
 - **Limitação conhecida:** não existe transferência do prontuário para outro psicólogo.
 
+### Decisões da Etapa 9 (consulta do log de auditoria)
+
+- **Repositório:** a consulta fica no `RepositorioAuditoria`, em
+  `app/modulos/auditoria/repositorio.py`, o mesmo que já grava o log desde a Etapa 2.
+  O nome foi mantido. Os `Literal` de `acao`, `entidade` e `origem` são montados das
+  tuplas desse arquivo, que repetem os `CHECK` do banco.
+- **Permissão:** `GET /api/auditoria` só para quem tem `acesso_administrativo`.
+  Secretária e psicólogo sem a flag: 403. Não existe rota de escrita (405).
+- **D-E9-1.** Cada consulta grava `visualizar` / `log_auditoria`, com `entidade_id`
+  nulo, na mesma transação e **depois** da leitura: a consulta aparece só na seguinte.
+- **D-E9-2.** Quem consulta vê todas as linhas, inclusive as de prontuário e sessão.
+  As linhas não têm conteúdo clínico.
+- **D-E9-3.** Cada linha traz `id`, `nome` e `email` de quem fez a ação, por
+  `LEFT JOIN` com `usuario` (`null` em `login_falho`). Nunca nome de paciente nem de
+  outro registro: só `entidade` e `entidade_id`.
+- **Filtros:** `usuario_id`, `acao`, `entidade`, `entidade_id`, `origem`, `de` e `ate`,
+  com período semiaberto como na D-E6-8. `ate` antes de `de` dá 422, só na auditoria
+  (a agenda continua sem essa checagem).
+- **Paginação por cursor:** ordem por `id` decrescente, `antes_de` traz `id` menor
+  que ele, `limite` de 1 a 200 (padrão 50). O serviço busca `limite + 1` linhas para
+  saber se há página seguinte; `proximo` é o `id` da última linha devolvida, ou `null`.
+  Sem `OFFSET` e sem `count(*)`.
+- **Limitação conhecida (ordem por `id`):** o `id` é reservado no INSERT, mas a linha
+  só fica visível no commit, então a ordem dos ids não é a ordem em que as linhas
+  aparecem. Exemplo: a transação A recebe o id 100 e demora a fazer o commit; a
+  transação B recebe o 101 e faz o commit antes. Quem consulta nesse intervalo vê o
+  101 e não vê o 100. Se a navegação já desceu abaixo de 100 quando A fizer o commit,
+  o 100 não aparece nas páginas seguintes, só numa consulta nova. Pelo mesmo motivo,
+  `ocorrido_em` (o `now()` do início da transação) pode ficar fora de ordem em relação
+  ao `id`. O risco se limita a transações em andamento durante a consulta, e as do
+  sistema são curtas. O `OFFSET` teria o mesmo problema, além de repetir e pular
+  linhas. Não há correção prevista.
+- **Pontos em aberto, para decisão do Erick:** exportar o log (a R11 diz que não
+  agora), prazo de guarda do log e cada usuário ver as próprias ações.
+
 ## Etapas
 
 A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
@@ -303,8 +339,8 @@ A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 1
 5. Pacientes e responsáveis — **concluída**
 6. Agendamentos e recorrência — **concluída**
 7. Prontuário, sessão, adendo e encerramento — **concluída**
-8. Cobranças e pagamentos — 6ª depois da 5
-9. Consulta do log de auditoria — 5ª depois da 5 — próxima
+8. Cobranças e pagamentos — 6ª depois da 5 — próxima
+9. Consulta do log de auditoria — **concluída**
 10. Google Calendar — **concluída**
 11. IA administrativa — 7ª depois da 5
 12. Testes ponta a ponta — 8ª depois da 5

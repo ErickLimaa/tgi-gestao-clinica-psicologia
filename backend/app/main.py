@@ -1,6 +1,6 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 7: prontuário e sessão. A versão conta entregas, não o número da etapa.
+Etapa 9: consulta do log de auditoria. A versão conta entregas, não o número da etapa.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -19,6 +19,7 @@ from app import db
 from app.config import Config, config
 from app.erros import ErroNegocio
 from app.modulos.agenda.router import router as router_agenda
+from app.modulos.auditoria.router import router as router_auditoria
 from app.modulos.auth.router import router as router_auth
 from app.modulos.clinico.router import router as router_clinico
 from app.modulos.configuracao.router import router as router_configuracao
@@ -32,7 +33,7 @@ TITULO = "Sistema de Gestão para Clínicas de Psicologia"
 MENSAGEM_ERRO_CRIPTOGRAFIA = "Não foi possível ler os dados protegidos. Avise o suporte do sistema."
 
 log = logging.getLogger(__name__)
-VERSAO = "0.11.0"
+VERSAO = "0.12.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -138,6 +139,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_agenda)
     app.include_router(router_integracoes)
     app.include_router(router_clinico)
+    app.include_router(router_auditoria)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():
