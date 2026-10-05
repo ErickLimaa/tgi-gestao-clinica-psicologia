@@ -49,14 +49,18 @@ def _servico(conexao, usuario: UsuarioLogado, request: Request) -> ServicoAgenda
     return ServicoAgenda(conexao, usuario, ip_da_requisicao(request))
 
 
-def _sincronizar(
+def sincronizar_com_google(
     agenda: ServicoAgenda,
     http: httpx.Client,
     agendamento_ids: list[str],
     *,
     psicologo_anterior_id: str | None = None,
 ) -> list[dict]:
-    """Commit, envio ao Google e releitura. Devolve os agendamentos com o campo google."""
+    """Commit, envio ao Google e releitura. Devolve os agendamentos com o campo google.
+
+    Também usada pela aprovação de sugestões do assistente de IA (Etapa 11),
+    que passa pelo mesmo caminho do formulário.
+    """
     agenda.efetivar()
     integracao = ServicoIntegracaoGoogle(
         agenda.conexao, agenda.usuario, agenda.ip, google=ClienteGoogle.da_configuracao(http)
@@ -104,7 +108,7 @@ def criar(
     O campo `google` informa o envio ao Google Calendar."""
     agenda = _servico(conexao, usuario, request)
     criado = agenda.criar(dados)
-    return _sincronizar(agenda, http, [str(criado["id"])])[0]
+    return sincronizar_com_google(agenda, http, [str(criado["id"])])[0]
 
 
 @router.post(
@@ -124,7 +128,7 @@ def criar_serie(
     avulso no Google."""
     agenda = _servico(conexao, usuario, request)
     criados = agenda.criar_serie(dados)
-    return _sincronizar(agenda, http, [str(criado["id"]) for criado in criados])
+    return sincronizar_com_google(agenda, http, [str(criado["id"]) for criado in criados])
 
 
 @router.get("/{agendamento_id}", response_model=AgendamentoResposta)
@@ -151,7 +155,7 @@ def alterar(
     agenda = _servico(conexao, usuario, request)
     alterado, psicologo_anterior_id = agenda.alterar(str(agendamento_id), dados)
     trocou = psicologo_anterior_id != str(alterado["psicologo_id"])
-    return _sincronizar(
+    return sincronizar_com_google(
         agenda, http, [str(agendamento_id)],
         psicologo_anterior_id=psicologo_anterior_id if trocou else None,
     )[0]
@@ -190,7 +194,7 @@ def cancelar(
         valor=dados.valor,
         data_vencimento=dados.data_vencimento,
     )
-    return _sincronizar(agenda, http, [str(agendamento_id)])[0]
+    return sincronizar_com_google(agenda, http, [str(agendamento_id)])[0]
 
 
 @router.post("/{agendamento_id}/realizado", response_model=AgendamentoResposta)

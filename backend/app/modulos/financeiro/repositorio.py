@@ -76,6 +76,29 @@ SQL_LISTAR = f"""
      ORDER BY x.atendimento_inicio, x.id
 """
 
+# Assistente de IA (Etapa 11), sobre a mesma situação calculada acima.
+# Totais das cobranças ativas de um psicólogo, com atendimento em [de, ate).
+SQL_TOTAIS_DO_PSICOLOGO = f"""
+    SELECT count(*)::int AS quantidade,
+           coalesce(sum(x.valor), 0)::numeric(12,2) AS total_cobrado,
+           coalesce(sum(x.total_pago), 0)::numeric(12,2) AS total_recebido,
+           coalesce(sum(x.saldo), 0)::numeric(12,2) AS total_em_aberto
+      FROM ({SQL_COBRANCA_COMPLETA}) x
+     WHERE x.psicologo_id = %s
+       AND NOT x.cancelada
+       AND x.atendimento_inicio >= %s
+       AND x.atendimento_inicio < %s
+"""
+
+# Pendentes e parciais do psicólogo, de qualquer data
+SQL_COM_SALDO_DO_PSICOLOGO = f"""
+    SELECT *
+      FROM ({SQL_COBRANCA_COMPLETA}) x
+     WHERE x.psicologo_id = %s
+       AND x.situacao IN ('pendente', 'parcial')
+     ORDER BY x.atendimento_inicio, x.id
+"""
+
 # FOR UPDATE OF c: bloqueia só a linha da cobrança, que é o ponto de encontro
 # de todos os caminhos que mexem em dinheiro. O psicólogo vem junto para a
 # checagem de permissão, sem bloquear o agendamento.
@@ -203,6 +226,15 @@ class RepositorioCobranca(RepositorioBase):
     def cancelar(self, cobranca_id: str, motivo: str) -> Linha | None:
         """None se a cobrança já estiver cancelada."""
         return self._executar_retornando(SQL_CANCELAR_COBRANCA, (motivo, cobranca_id))
+
+
+    def totais_do_psicologo(self, psicologo_id: str, de: datetime, ate: datetime) -> Linha:
+        """Cobrado, recebido e em aberto das cobranças ativas, pela data do atendimento."""
+        return self._buscar_um(SQL_TOTAIS_DO_PSICOLOGO, (psicologo_id, de, ate))
+
+    def com_saldo_do_psicologo(self, psicologo_id: str) -> list[Linha]:
+        """Cobranças pendentes e parciais do psicólogo, com nome do paciente e saldo."""
+        return self._buscar_varios(SQL_COM_SALDO_DO_PSICOLOGO, (psicologo_id,))
 
 
 class RepositorioPagamento(RepositorioBase):

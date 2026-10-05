@@ -10,6 +10,12 @@ O mesmo segredo assina o ``state`` do OAuth do Google (Etapa 10), que leva uma
 login recusa qualquer token com finalidade, e o state exige a finalidade certa.
 Sem isso, um state valeria como login por 10 minutos, e um token de login
 serviria para concluir a conexão com o Google no lugar de outra pessoa.
+
+A proposta assinada do assistente de IA (Etapa 11, D-E11-3) segue o mesmo
+desenho, com a finalidade ``sugestao_ia`` e validade de 1 hora. Ela leva a
+proposta original, o id da interação e o do usuário, sempre ids e nunca nome
+de paciente. Nada da proposta fica no banco: na aprovação, o backend compara
+o que veio no token com o que o psicólogo enviou.
 """
 
 from __future__ import annotations
@@ -20,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 
 from app.config import config
-from app.erros import NaoAutenticado
+from app.erros import Conflito, NaoAutenticado, RegraViolada
 
 ALGORITMO = "HS256"
 
@@ -31,6 +37,14 @@ MINUTOS_STATE = 10
 
 MENSAGEM_STATE_INVALIDO = (
     "O retorno do Google não é válido ou expirou. Comece a conexão com o Google de novo."
+)
+
+FINALIDADE_SUGESTAO_IA = "sugestao_ia"
+MINUTOS_PROPOSTA = 60
+
+MENSAGEM_PROPOSTA_INVALIDA = "A sugestão não é válida. Peça uma nova sugestão ao assistente."
+MENSAGEM_PROPOSTA_VENCIDA = (
+    "Esta sugestão venceu. Peça uma nova sugestão ao assistente ou descarte esta."
 )
 
 
@@ -106,3 +120,58 @@ def ler_state(state: str | None, *, segredo: str | None = None) -> str:
         return str(uuid.UUID(conteudo["sub"]))
     except (jwt.PyJWTError, ValueError, TypeError) as erro:
         raise NaoAutenticado(MENSAGEM_STATE_INVALIDO) from erro
+
+
+def criar_proposta(
+    usuario_id: str,
+    interacao_id: str,
+    proposta: dict,
+    *,
+    segredo: str | None = None,
+    agora: datetime | None = None,
+) -> tuple[str, datetime]:
+    """Proposta assinada de uma sugestão do assistente. Devolve o token e quando ele vence."""
+    agora = agora or datetime.now(timezone.utc)
+    expira_em = agora + timedelta(minutes=MINUTOS_PROPOSTA)
+    conteudo = {
+        "sub": str(usuario_id),
+        "iat": agora,
+        "exp": expira_em,
+        "finalidade": FINALIDADE_SUGESTAO_IA,
+        "interacao_id": str(interacao_id),
+        "proposta": proposta,
+    }
+    token = jwt.encode(conteudo, segredo or config.jwt_segredo, algorithm=ALGORITMO)
+    return token, expira_em
+
+
+def ler_proposta(token: str, *, segredo: str | None = None) -> dict:
+    """Valida a proposta e devolve usuário, interação e proposta.
+
+    Vencida dá 409, pedindo uma nova sugestão. Adulterada, de outra
+    finalidade (inclusive um token de login) ou sem os campos esperados dá
+    422. Não é 401: o psicólogo continua logado, só a sugestão não vale.
+    """
+    try:
+        conteudo = jwt.decode(
+            token,
+            segredo or config.jwt_segredo,
+            algorithms=[ALGORITMO],
+            options={"require": ["sub", "iat", "exp", "finalidade"]},
+        )
+    except jwt.ExpiredSignatureError as erro:
+        raise Conflito(MENSAGEM_PROPOSTA_VENCIDA) from erro
+    except jwt.PyJWTError as erro:
+        raise RegraViolada(MENSAGEM_PROPOSTA_INVALIDA) from erro
+    try:
+        if conteudo["finalidade"] != FINALIDADE_SUGESTAO_IA:
+            raise ValueError("finalidade diferente")
+        if not isinstance(conteudo.get("proposta"), dict):
+            raise ValueError("sem proposta")
+        return {
+            "usuario_id": str(uuid.UUID(conteudo["sub"])),
+            "interacao_id": str(uuid.UUID(conteudo["interacao_id"])),
+            "proposta": conteudo["proposta"],
+        }
+    except (KeyError, ValueError, TypeError, AttributeError) as erro:
+        raise RegraViolada(MENSAGEM_PROPOSTA_INVALIDA) from erro

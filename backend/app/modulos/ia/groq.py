@@ -1,0 +1,169 @@
+"""Cliente do modelo de linguagem: API compatível com OpenAI, com httpx direto (D-E11-2).
+
+Tudo o que o sistema envia ao Groq passa por esta classe. O que vai em cada
+mensagem é montado no ServicoAssistente e em funcoes.py: a pergunta com os
+marcadores (@P1), a instrução de sistema, a descrição das funções e o
+resultado agregado da função chamada. Nenhum nome, CPF, telefone, e-mail ou id
+de paciente, e nenhum conteúdo clínico.
+
+O ``httpx.Client`` vem de fora: em produção, o da dependência
+``obter_cliente_http_ia``; nos testes, um cliente com ``httpx.MockTransport``.
+Toda chamada tem tempo limite de 20 segundos, informado em cada requisição.
+
+Nada da conversa vai para o log: nem a pergunta, nem a resposta, nem os
+argumentos das funções.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Iterator
+
+import httpx
+
+from app import config as modulo_config
+
+TEMPO_LIMITE_SEGUNDOS = 20
+
+MENSAGEM_DEMOROU = "O assistente demorou demais para responder. Tente de novo em instantes."
+MENSAGEM_LIMITE = (
+    "O assistente atingiu o limite de uso do provedor. Tente de novo em alguns minutos."
+)
+MENSAGEM_FORA_DO_AR = "O assistente não está disponível agora. Tente de novo em alguns minutos."
+MENSAGEM_RESPOSTA_INVALIDA = (
+    "O assistente devolveu uma resposta que não pôde ser usada. Tente perguntar de novo."
+)
+
+
+class FalhaIa(Exception):
+    """O provedor falhou, demorou, recusou ou respondeu algo inválido. A mensagem é para o usuário."""
+
+    def __init__(self, mensagem: str) -> None:
+        super().__init__(mensagem)
+        self.mensagem = mensagem
+
+
+@dataclass
+class ChamadaDeFuncao:
+    id: str
+    nome: str
+    argumentos: str
+
+
+@dataclass
+class RespostaModelo:
+    texto: str | None
+    chamadas: list[ChamadaDeFuncao] = field(default_factory=list)
+    tokens_entrada: int | None = None
+    tokens_saida: int | None = None
+
+
+def obter_cliente_http_ia() -> Iterator[httpx.Client]:
+    """Dependência do FastAPI: um cliente HTTP por requisição. Os testes a substituem."""
+    with httpx.Client(timeout=TEMPO_LIMITE_SEGUNDOS) as cliente:
+        yield cliente
+
+
+class ClienteIa:
+    def __init__(self, http: httpx.Client, *, url_base: str, chave: str, modelo: str) -> None:
+        self._http = http
+        self._url = f"{url_base.rstrip('/')}/chat/completions"
+        self._chave = chave
+        self.modelo = modelo
+
+    @classmethod
+    def da_configuracao(cls, http: httpx.Client) -> "ClienteIa":
+        cfg = modulo_config.config
+        return cls(http, url_base=cfg.ia_url_base, chave=cfg.ia_chave_api, modelo=cfg.ia_modelo)
+
+    def conversar(
+        self, mensagens: list[dict], funcoes: list[dict], *, pode_chamar_funcao: bool
+    ) -> RespostaModelo:
+        """Uma chamada ao modelo.
+
+        Na primeira, o modelo pode chamar uma função, uma só (sem chamadas em
+        paralelo). Na segunda, depois do resultado, ele só redige a resposta.
+        """
+        corpo = {
+            "model": self.modelo,
+            "messages": mensagens,
+            "tools": funcoes,
+            "tool_choice": "auto" if pode_chamar_funcao else "none",
+            "parallel_tool_calls": False,
+            "temperature": 0,
+        }
+        try:
+            resposta = self._http.post(
+                self._url,
+                json=corpo,
+                headers={"Authorization": f"Bearer {self._chave}"},
+                timeout=TEMPO_LIMITE_SEGUNDOS,
+            )
+        except httpx.TimeoutException as erro:
+            raise FalhaIa(MENSAGEM_DEMOROU) from erro
+        except httpx.HTTPError as erro:
+            raise FalhaIa(MENSAGEM_FORA_DO_AR) from erro
+
+        if resposta.status_code == 429:
+            raise FalhaIa(MENSAGEM_LIMITE)
+        if resposta.status_code >= 400:
+            raise FalhaIa(MENSAGEM_FORA_DO_AR)
+        return _ler_resposta(resposta)
+
+
+def _ler_resposta(resposta: httpx.Response) -> RespostaModelo:
+    """Confere a forma da resposta. Qualquer coisa fora do esperado é resposta inválida."""
+    try:
+        corpo = resposta.json()
+        mensagem = corpo["choices"][0]["message"]
+        texto = mensagem.get("content")
+        if texto is not None and not isinstance(texto, str):
+            raise ValueError("content inválido")
+        chamadas = [
+            ChamadaDeFuncao(
+                id=str(chamada["id"]),
+                nome=str(chamada["function"]["name"]),
+                argumentos=str(chamada["function"].get("arguments") or "{}"),
+            )
+            for chamada in (mensagem.get("tool_calls") or [])
+        ]
+        uso = corpo.get("usage") or {}
+        return RespostaModelo(
+            texto=texto,
+            chamadas=chamadas,
+            tokens_entrada=_inteiro(uso.get("prompt_tokens")),
+            tokens_saida=_inteiro(uso.get("completion_tokens")),
+        )
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as erro:
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA) from erro
+
+
+def _inteiro(valor) -> int | None:
+    if isinstance(valor, bool) or not isinstance(valor, int) or valor < 0:
+        return None
+    return valor
+
+
+def mensagem_da_chamada(chamada: ChamadaDeFuncao, texto: str | None) -> dict:
+    """A chamada de função do modelo, devolvida a ele na segunda chamada."""
+    return {
+        "role": "assistant",
+        "content": texto,
+        "tool_calls": [
+            {
+                "id": chamada.id,
+                "type": "function",
+                "function": {"name": chamada.nome, "arguments": chamada.argumentos},
+            }
+        ],
+    }
+
+
+def mensagem_do_resultado(chamada: ChamadaDeFuncao, para_modelo: dict) -> dict:
+    """O resultado agregado da função. É o único dado do banco que vai ao modelo."""
+    return {
+        "role": "tool",
+        "tool_call_id": chamada.id,
+        "content": json.dumps(para_modelo, ensure_ascii=False),
+    }

@@ -99,6 +99,48 @@ SQL_CONTAR_FUTUROS_EM_ABERTO = """
 """
 
 # --------------------------------------------------------------------------
+# Leituras do assistente de IA (Etapa 11)
+# --------------------------------------------------------------------------
+# Só agendamento e, nas faltas, cobranca. Nenhuma tabela clínica. O período é
+# semiaberto, como na D-E6-8, sempre de um único psicólogo.
+
+SQL_CONTAR_POR_STATUS = """
+    SELECT status, count(*)::int AS total
+      FROM agendamento
+     WHERE psicologo_id = %s
+       AND inicio >= %s
+       AND inicio < %s
+     GROUP BY status
+"""
+
+# Com cobrança: existe cobrança e ela não foi cancelada. Cobrança cancelada
+# conta como sem cobrança.
+SQL_FALTAS_E_CANCELAMENTOS_PELO_PACIENTE = """
+    SELECT a.status,
+           (c.id IS NOT NULL AND NOT c.cancelada) AS com_cobranca,
+           count(*)::int AS total
+      FROM agendamento a
+      LEFT JOIN cobranca c ON c.agendamento_id = a.id
+     WHERE a.psicologo_id = %s
+       AND a.inicio >= %s
+       AND a.inicio < %s
+       AND (a.status = 'falta'
+            OR (a.status = 'cancelado' AND a.origem_cancelamento = 'paciente'))
+     GROUP BY 1, 2
+"""
+
+SQL_EM_ABERTO_POR_PACIENTE_E_INICIO = f"""
+    SELECT {COLUNAS}
+      FROM agendamento
+     WHERE psicologo_id = %s
+       AND paciente_id = %s
+       AND inicio = %s
+       AND status IN ('agendado', 'confirmado')
+     ORDER BY id
+     LIMIT 1
+"""
+
+# --------------------------------------------------------------------------
 # Sincronização com o Google (Etapa 10)
 # --------------------------------------------------------------------------
 
@@ -242,3 +284,29 @@ class RepositorioAgendamento(RepositorioBase):
     def contar_agendamentos_futuros_em_aberto(self, paciente_id: str) -> int:
         """Agendamentos com início no futuro e status agendado ou confirmado (D-E5-3)."""
         return self._buscar_um(SQL_CONTAR_FUTUROS_EM_ABERTO, (paciente_id,))["total"]
+
+    # ------------------------------------------------------------------
+    # Assistente de IA (Etapa 11)
+    # ------------------------------------------------------------------
+
+    def contar_por_status(
+        self, psicologo_id: str, de: datetime, ate: datetime
+    ) -> list[Linha]:
+        """Quantidade de agendamentos do psicólogo por status, com início em [de, ate)."""
+        return self._buscar_varios(SQL_CONTAR_POR_STATUS, (psicologo_id, de, ate))
+
+    def contar_faltas_e_cancelamentos_pelo_paciente(
+        self, psicologo_id: str, de: datetime, ate: datetime
+    ) -> list[Linha]:
+        """Faltas e cancelamentos pelo paciente, separados entre com e sem cobrança ativa."""
+        return self._buscar_varios(
+            SQL_FALTAS_E_CANCELAMENTOS_PELO_PACIENTE, (psicologo_id, de, ate)
+        )
+
+    def buscar_em_aberto_por_paciente_e_inicio(
+        self, psicologo_id: str, paciente_id: str, inicio: datetime
+    ) -> Linha | None:
+        """Agendamento agendado ou confirmado do psicólogo com o paciente, naquele início."""
+        return self._buscar_um(
+            SQL_EM_ABERTO_POR_PACIENTE_E_INICIO, (psicologo_id, paciente_id, inicio)
+        )

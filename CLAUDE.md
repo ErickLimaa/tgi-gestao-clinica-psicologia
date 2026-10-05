@@ -49,7 +49,7 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   só **escreve** na própria tabela.
 - **Versão** (`VERSAO` em `app/main.py`): conta entregas, não o número da etapa. A
   Etapa 10 foi a `0.10.0`, a Etapa 7, entregue depois dela, a `0.11.0`, a Etapa 9,
-  a `0.12.0`, e a Etapa 8, a `0.13.0`.
+  a `0.12.0`, a Etapa 8, a `0.13.0`, e a Etapa 11, a `0.14.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -110,6 +110,7 @@ explicando o problema que resolve e o impacto na complexidade.
     português escolhida pelo código: 404 "Endereço não encontrado.", 405 "Esta
     operação não é permitida neste endereço." e, nos demais, "Não foi possível atender
     a requisição.". O texto original, em inglês, não vai para a resposta.
+    No corpo que não é JSON válido, o `campo` é `"corpo"`, e não a posição do erro no texto.
     O tratador está em `app/main.py`, e as mensagens são escritas para o usuário.
 
 ## Regras de negócio já decididas
@@ -376,6 +377,61 @@ explicando o problema que resolve e o impacto na complexidade.
 - **Pontos em aberto, para decisão do Erick:** exportar o log (a R11 diz que não
   agora), prazo de guarda do log e cada usuário ver as próprias ações.
 
+### Decisões da Etapa 11 (assistente de IA)
+
+- **D-E11-1.** Modelo `openai/gpt-oss-120b`, pelo `IA_MODELO`. Configuração nova:
+  `IA_URL_BASE`, `IA_CHAVE_API` e `IA_MODELO`. Sem a chave, as três rotas respondem 503
+  (depois da checagem de perfil), e o resto do sistema funciona.
+- **D-E11-2.** `httpx` direto, sem SDK. Tudo o que sai para o Groq passa por
+  `app/modulos/ia/groq.py`, com 20 s de tempo limite. Nos testes, o Groq é sempre o
+  simulado (`GroqFalso`, com `httpx.MockTransport`).
+- **D-E11-3.** A sugestão volta com uma proposta assinada (JWT, finalidade `sugestao_ia`,
+  1 hora), com a proposta original, só com ids, o id da interação e o do usuário. Nada da
+  proposta fica no banco. Iguais aos dados enviados, `aprovado`; diferentes,
+  `aprovado_com_edicao`. No agendamento, contam `paciente_id`, `inicio` e `modalidade`, e
+  enviar `fim` é edição. No cancelamento, só o `agendamento_id`: `origem` e `cobrar` são
+  decisão humana. Erros do token: adulterado, de outra interação, de outro usuário, de
+  login ou de outro tipo, 422 ("A sugestão não é válida..."), nunca 401; vencido, 409.
+  Sugestão de outro psicólogo, 403; consulta ou id inexistente, 404.
+- **D-E11-4.** Cada pergunta é independente, sem histórico.
+- **Fluxo:** validação (com o `solicitado_em` lido do `now()` do banco, para nunca ficar
+  depois do `decidido_em`), `efetivar()`, primeira chamada, função em leitura curta,
+  `efetivar()`, segunda chamada, gravação. Falha do Groq grava `erro`, faz `efetivar()` e
+  só então responde 503. A instrução de sistema leva a data e o dia da semana de hoje no
+  fuso da clínica, calculados com `hoje()` a cada pergunta e nunca guardados.
+- **Registro:** em `erro`, `funcao_chamada` é sempre `NULL`, como diz o `COMMENT` do 001,
+  mesmo quando o erro veio depois de uma função. Sugestão que não se concretiza (marcador
+  fora do mapa ou cancelamento sem agendamento em aberto) fica `consulta_gestao` /
+  `respondido`, com `funcao_chamada` preenchida.
+- **Funções:** `de` e `ate` são datas, as duas inclusivas, no fuso da clínica, convertidas
+  no intervalo semiaberto da D-E6-8. `resumo_financeiro` filtra pela data do atendimento:
+  recebido é o total pago dessas cobranças, e em aberto, o saldo. `faltas_no_periodo`
+  conta "com cobrança" só a cobrança não cancelada. `horarios_livres` devolve intervalos
+  livres (grade menos agendamentos não cancelados e o que já passou), não horários do
+  tamanho de uma sessão, com período máximo de 31 dias; acima disso, o modelo recebe o
+  aviso e a interação fica `respondido`. Argumento fora do formato ou função desconhecida
+  contam como resposta inválida: `erro`.
+- **Aprovação:** orquestrada pelo router (D-E10-6), na mesma transação:
+  `conferir_aprovacao` (sugestão com `FOR UPDATE`), `ServicoAgenda` com
+  `origem = 'assistente_ia'` e `registrar_decisao` (`WHERE resultado = 'pendente'`).
+  Depois, `sincronizar_com_google`, o mesmo do formulário. Se a agenda recusar, a
+  sugestão continua `pendente`.
+  O corpo é um de dois tipos, escolhido pelo campo `tipo`. No 422 dessa rota, o
+  tratador de `app/main.py` tira o tipo do caminho do erro, e o campo sai só com o nome
+  (`cobrar`, e não `cancelamento.cobrar`), como no resto do sistema. As outras rotas não
+  são afetadas.
+- **Sem tabela clínica:** o módulo `ia` não importa o módulo clínico, e um teste roda as
+  sete funções com uma conexão que anota o SQL e confere que nenhuma tabela clínica é lida.
+- **Regra H (nova).** A pergunta tem no máximo 500 caracteres (422), por causa do limite
+  de tokens por minuto do Groq.
+- **Limitação conhecida:** se o usuário digitar o nome do paciente por extenso, sem usar a
+  menção com `@`, esse texto vai ao modelo. A retenção zero de dados ativada no Groq reduz
+  o risco, mas não o elimina.
+- **Teste manual:** o Groq aceitou `parallel_tool_calls: false` no `gpt-oss-120b`, e a
+  resposta trouxe a contagem certa. A recusa de duas funções continua também pelo backend.
+- **Pontos em aberto, para decisão do Erick:** funções novas, uso pela secretária,
+  qualquer gravação de texto da conversa e limite de perguntas por usuário.
+
 ## Etapas
 
 A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
@@ -392,8 +448,8 @@ A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 1
 8. Cobranças e pagamentos — **concluída**
 9. Consulta do log de auditoria — **concluída**
 10. Google Calendar — **concluída**
-11. IA administrativa — 7ª depois da 5 — próxima
-12. Testes ponta a ponta — 8ª depois da 5
+11. IA administrativa — **concluída**
+12. Testes ponta a ponta — 8ª depois da 5 — próxima
 13. Deploy — última
 
 Faça **uma etapa por vez**. Antes de escrever código, mostre a lista de arquivos que

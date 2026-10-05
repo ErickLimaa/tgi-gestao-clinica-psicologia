@@ -1,6 +1,6 @@
 """Aplicação FastAPI do Sistema de Gestão para Clínicas de Psicologia.
 
-Etapa 8: cobranças e pagamentos. A versão conta entregas, não o número da etapa.
+Etapa 11: assistente de IA para gestão. A versão conta entregas, não o número da etapa.
 
 As rotas são síncronas (``def``), conforme a decisão D3.
 """
@@ -25,6 +25,8 @@ from app.modulos.auth.router import router as router_auth
 from app.modulos.clinico.router import router as router_clinico
 from app.modulos.configuracao.router import router as router_configuracao
 from app.modulos.financeiro.router import router as router_financeiro
+from app.modulos.ia.router import router as router_ia
+from app.modulos.ia.schemas import TIPOS_DE_APROVACAO
 from app.modulos.integracoes.router import router as router_integracoes
 from app.modulos.pacientes.router import router as router_pacientes
 from app.modulos.usuarios.router import router as router_usuarios
@@ -44,7 +46,7 @@ MENSAGENS_HTTP = {
 MENSAGEM_HTTP_GENERICA = "Não foi possível atender a requisição."
 
 log = logging.getLogger(__name__)
-VERSAO = "0.13.0"
+VERSAO = "0.14.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -60,7 +62,8 @@ def registrar_tratadores(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def tratar_erro_validacao(request: Request, exc: RequestValidationError) -> JSONResponse:
-        erros = [_erro_de_validacao(erro) for erro in exc.errors()]
+        prefixos = TIPOS_DE_APROVACAO if _rota(request) == ROTA_APROVACAO else ()
+        erros = [_erro_de_validacao(erro, prefixos) for erro in exc.errors()]
         detalhe = erros[0]["mensagem"] if erros else "Os dados enviados são inválidos."
         return JSONResponse(status_code=422, content={"detalhe": detalhe, "erros": erros})
 
@@ -121,13 +124,29 @@ _MENSAGENS_VALIDACAO = {
 
 _PREFIXO_VALUE_ERROR = "Value error, "
 
+# A aprovação de sugestão da IA recebe um de dois tipos de corpo, escolhido pelo
+# campo tipo. O Pydantic põe o tipo no caminho do erro (cancelamento.cobrar), e
+# só nesta rota esse primeiro item é retirado, para o campo sair como cobrar.
+ROTA_APROVACAO = "/api/ia/sugestoes/{interacao_id}/aprovar"
 
-def _erro_de_validacao(erro: dict) -> dict:
+
+def _rota(request: Request) -> str | None:
+    """Caminho da rota com os parâmetros por nome, e não com os valores da requisição."""
+    rota = request.scope.get("route")
+    return getattr(rota, "path", None)
+
+
+def _erro_de_validacao(erro: dict, prefixos_de_tipo: tuple[str, ...] = ()) -> dict:
     """Converte um erro do Pydantic em {"campo": ..., "mensagem": ...}."""
     # O primeiro item do caminho diz onde o dado veio (body, query, path).
-    partes = [str(parte) for parte in erro.get("loc", ())[1:]]
-    campo = ".".join(partes) or None
+    caminho = erro.get("loc", ())
+    partes = [str(parte) for parte in caminho[1:]]
+    if caminho[:1] == ("body",) and len(partes) > 1 and partes[0] in prefixos_de_tipo:
+        partes = partes[1:]
     tipo = erro.get("type", "")
+    # No JSON inválido, o caminho traz a posição do erro no texto (por exemplo, 10),
+    # e não um campo. O problema é o corpo inteiro.
+    campo = "corpo" if tipo == "json_invalid" else ".".join(partes) or None
 
     if tipo == "value_error":
         mensagem = str(erro.get("msg", "")).removeprefix(_PREFIXO_VALUE_ERROR)
@@ -164,6 +183,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_clinico)
     app.include_router(router_auditoria)
     app.include_router(router_financeiro)
+    app.include_router(router_ia)
 
     @app.get("/api/saude", tags=["infraestrutura"])
     def saude():

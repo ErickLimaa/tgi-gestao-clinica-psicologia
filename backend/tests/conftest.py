@@ -26,8 +26,8 @@ import pytest
 # uma variável que já existe no ambiente, o .env só contribui com o que NÃO
 # está nesta lista, ou seja, a DATABASE_URL do banco de teste.
 #
-# Um teste que precise de outro valor (Google ligado, chave de criptografia,
-# dígito do CPF) troca a configuração no próprio teste, com monkeypatch.
+# Um teste que precise de outro valor (Google ligado, IA ligada, chave de
+# criptografia, dígito do CPF) troca a configuração no próprio teste, com monkeypatch.
 # test_base.py confere que esta lista cobre todas as variáveis do config.py.
 CONFIGURACAO_DOS_TESTES = {
     "AMBIENTE": "desenvolvimento",
@@ -41,6 +41,9 @@ CONFIGURACAO_DOS_TESTES = {
     "GOOGLE_CLIENT_SECRET": "",
     "GOOGLE_REDIRECT_URI": "http://localhost:8000/api/integracoes/google/callback",
     "CHAVES_CRIPTOGRAFIA": "",
+    "IA_URL_BASE": "https://api.groq.com/openai/v1",
+    "IA_CHAVE_API": "",
+    "IA_MODELO": "openai/gpt-oss-120b",
 }
 os.environ.update(CONFIGURACAO_DOS_TESTES)
 
@@ -50,7 +53,8 @@ os.environ.update(CONFIGURACAO_DOS_TESTES)
 # --------------------------------------------------------------------------
 # Toda requisição HTTP real passa pelo HTTPTransport do httpx. Aqui ela falha
 # na hora, antes de sair da máquina, com um erro que derruba o teste. O Google
-# simulado (MockTransport) e o cliente de teste do FastAPI não passam por ele.
+# e o Groq simulados (MockTransport) e o cliente de teste do FastAPI não passam
+# por ele.
 class RedeBloqueada(AssertionError):
     """Um teste tentou fazer uma requisição de rede real."""
 

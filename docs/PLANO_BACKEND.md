@@ -153,6 +153,13 @@ Todo o documento usa quatro marcações:
 - **Índice:** o `ix_log_auditoria_usuario_data` é `(usuario_id, ocorrido_em)`, e a ordem é por `id`. Com filtro por usuário, o banco usa o índice e ordena depois; sem filtro, percorre a chave primária de trás para frente. Basta para o volume do TGI, e o script do banco não foi alterado.
 - **Em aberto, para decisão do Erick:** exportar o log (a R11 diz que não agora), prazo de guarda do log e cada usuário ver as próprias ações.
 
+**Etapa 11 (assistente de IA)**
+
+- As decisões da etapa estão no `CLAUDE.md` (D-E11-1 a D-E11-4, fluxo, funções, aprovação e a regra H, de 500 caracteres por pergunta).
+- **Teste manual com a chave real, feito pelo Erick:** o Groq aceitou a requisição com `parallel_tool_calls: false` no `openai/gpt-oss-120b`, e a resposta trouxe a contagem certa. O parâmetro fica. A recusa de duas funções numa mesma resposta continua também pelo backend, como segunda barreira.
+- **Limitação conhecida:** se o usuário digitar o nome do paciente por extenso, sem a menção com `@`, esse texto vai ao modelo. A retenção zero de dados no Groq reduz o risco, mas não o elimina.
+- **Em aberto, para decisão do Erick:** funções novas, uso pela secretária, qualquer gravação de texto da conversa e limite de perguntas por usuário.
+
 **Em aberto na agenda, para decisão do Erick quando surgirem**
 
 - Operações sobre a série inteira, como cancelar esta ocorrência e as próximas. Hoje cada ocorrência é independente.

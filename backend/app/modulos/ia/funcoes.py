@@ -1,0 +1,429 @@
+"""As funções que o modelo pode chamar, a descrição delas e a instrução de sistema.
+
+Nomes da V11 e da especificação da Etapa 11. Cada função devolve dois
+resultados separados (ResultadoFuncao):
+
+- ``para_modelo``: só números agregados, datas e horários. É o único dado do
+  banco que vai ao Groq, como a mensagem ``tool`` da segunda chamada;
+- ``para_tela``: vai direto para a resposta da rota e pode ter nomes.
+
+As funções de sugestão devolvem ainda a proposta, com o que entra no token
+assinado (só ids) e o que aparece na tela (com o nome do paciente).
+
+Leituras: agendamento, cobranca e pagamento (pelo SQL do financeiro),
+horario_atendimento e, só para a tela, paciente. Nenhuma função lê
+prontuario, prontuario_encerramento, sessao ou sessao_adendo: este módulo não
+importa nada do módulo clínico, e um teste confere o SQL executado.
+
+Nenhuma função decide cobrança: faltas_no_periodo é só informativa (V11).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from app.modulos.agenda.repositorio import RepositorioAgendamento
+from app.modulos.configuracao.repositorio import RepositorioHorarioAtendimento
+from app.modulos.financeiro.repositorio import RepositorioCobranca
+from app.modulos.ia.groq import MENSAGEM_RESPOSTA_INVALIDA, FalhaIa
+from app.modulos.ia.horarios import intervalos_livres
+from app.modulos.pacientes.repositorio import RepositorioPaciente
+
+FUNCOES_DE_SUGESTAO = ("sugerir_agendamento", "sugerir_cancelamento")
+
+DIAS_MAXIMOS_HORARIOS_LIVRES = 31
+
+STATUS = ("agendado", "confirmado", "realizado", "cancelado", "falta")
+
+DIAS_DA_SEMANA = {
+    1: "segunda-feira",
+    2: "terça-feira",
+    3: "quarta-feira",
+    4: "quinta-feira",
+    5: "sexta-feira",
+    6: "sábado",
+    7: "domingo",
+}
+
+ENVIADA_PARA_APROVACAO = "enviada_para_aprovacao"
+PACIENTE_NAO_IDENTIFICADO = "paciente_nao_identificado"
+AGENDAMENTO_NAO_ENCONTRADO = "agendamento_nao_encontrado"
+
+
+# --------------------------------------------------------------------------
+# Instrução de sistema
+# --------------------------------------------------------------------------
+
+
+def instrucao_de_sistema(hoje: date, fuso_horario: str) -> str:
+    """A data de hoje vai na instrução, calculada a cada pergunta e nunca guardada,
+    para o modelo entender "amanhã" e "este mês"."""
+    return (
+        "Você é o assistente de gestão de uma clínica de psicologia, usado pelo próprio "
+        "psicólogo. Responda somente sobre a agenda e as finanças dele.\n"
+        f"Hoje é {DIAS_DA_SEMANA[hoje.isoweekday()]}, {hoje:%d/%m/%Y} ({hoje.isoformat()}), "
+        f"no fuso horário da clínica ({fuso_horario}).\n"
+        "Regras:\n"
+        "- Para responder, use sempre uma das funções disponíveis, uma única vez. Nunca "
+        "chame mais de uma função, nem em paralelo.\n"
+        "- Nunca invente números. Use apenas os números devolvidos pela função.\n"
+        "- Nunca trate de assunto clínico: diagnóstico, sessão, prontuário, evolução ou "
+        "qualquer conteúdo de atendimento.\n"
+        "- Os pacientes aparecem só como marcadores, como @P1. Refira-se a eles apenas pelo "
+        "marcador e, nas funções, informe o marcador sem o @, como P1.\n"
+        "- Datas no formato AAAA-MM-DD, e data e hora no formato AAAA-MM-DDTHH:MM, no "
+        "horário da clínica. Nos períodos, a data inicial e a final estão incluídas.\n"
+        "- Responda em português do Brasil, de forma curta e direta."
+    )
+
+
+# --------------------------------------------------------------------------
+# Descrição das funções, no formato da API compatível com OpenAI
+# --------------------------------------------------------------------------
+
+_PERIODO = {
+    "de": {"type": "string", "description": "Data inicial, incluída, no formato AAAA-MM-DD."},
+    "ate": {"type": "string", "description": "Data final, incluída, no formato AAAA-MM-DD."},
+}
+_PACIENTE = {
+    "type": "string",
+    "description": "Marcador do paciente mencionado na pergunta, sem o @, como P1.",
+}
+_INICIO = {
+    "type": "string",
+    "description": "Data e hora do início no horário da clínica, no formato AAAA-MM-DDTHH:MM.",
+}
+
+
+def _funcao(nome: str, descricao: str, propriedades: dict) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": nome,
+            "description": descricao,
+            "parameters": {
+                "type": "object",
+                "properties": propriedades,
+                "required": list(propriedades),
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+DESCRICAO_DAS_FUNCOES = [
+    _funcao(
+        "resumo_atendimentos",
+        "Quantidade de agendamentos do psicólogo no período, por status.",
+        _PERIODO,
+    ),
+    _funcao(
+        "resumo_financeiro",
+        "Total cobrado, recebido e em aberto das cobranças ativas do psicólogo, pela data "
+        "do atendimento.",
+        _PERIODO,
+    ),
+    _funcao(
+        "cobrancas_pendentes",
+        "Quantidade e total em aberto das cobranças pendentes ou pagas em parte do psicólogo, "
+        "de qualquer data.",
+        {},
+    ),
+    _funcao(
+        "horarios_livres",
+        "Intervalos livres na grade de atendimento do psicólogo, no período, a partir de "
+        f"agora. Período máximo de {DIAS_MAXIMOS_HORARIOS_LIVRES} dias.",
+        _PERIODO,
+    ),
+    _funcao(
+        "faltas_no_periodo",
+        "Faltas e cancelamentos pelo paciente no período, separados entre com e sem cobrança. "
+        "Só informa: não decide cobrança.",
+        _PERIODO,
+    ),
+    _funcao(
+        "sugerir_agendamento",
+        "Envia ao psicólogo, para aprovação, a sugestão de um novo agendamento. Nada é "
+        "gravado na agenda sem a aprovação dele.",
+        {
+            "paciente": _PACIENTE,
+            "inicio": _INICIO,
+            "modalidade": {"type": "string", "enum": ["presencial", "online"]},
+        },
+    ),
+    _funcao(
+        "sugerir_cancelamento",
+        "Envia ao psicólogo, para aprovação, a sugestão de cancelar o agendamento do paciente "
+        "naquele início. Nada é cancelado sem a aprovação dele.",
+        {"paciente": _PACIENTE, "inicio": _INICIO},
+    ),
+]
+
+NOMES_DAS_FUNCOES = tuple(f["function"]["name"] for f in DESCRICAO_DAS_FUNCOES)
+
+
+# --------------------------------------------------------------------------
+# Execução
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class Contexto:
+    """O que as funções precisam: o psicólogo logado, as menções e as leituras."""
+
+    psicologo_id: str
+    mencoes: dict[str, str]
+    agora: datetime
+    fuso: ZoneInfo
+    agendamentos: RepositorioAgendamento
+    cobrancas: RepositorioCobranca
+    horarios: RepositorioHorarioAtendimento
+    pacientes: RepositorioPaciente
+
+
+@dataclass
+class ResultadoFuncao:
+    para_modelo: dict
+    para_tela: dict
+    # Só nas sugestões feitas: (proposta do token, proposta da tela)
+    proposta_token: dict | None = None
+    proposta_tela: dict | None = field(default=None)
+
+
+def executar(nome: str, argumentos_json: str, contexto: Contexto) -> ResultadoFuncao:
+    """Executa a função pedida pelo modelo, sempre só com dados do psicólogo logado.
+
+    Função desconhecida ou argumentos fora do formato contam como resposta
+    inválida do modelo, e a interação termina em erro.
+    """
+    if nome not in NOMES_DAS_FUNCOES:
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
+    try:
+        argumentos = json.loads(argumentos_json)
+    except ValueError as erro:
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA) from erro
+    if not isinstance(argumentos, dict):
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
+    return _EXECUTORES[nome](argumentos, contexto)
+
+
+def _resumo_atendimentos(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
+    de, ate, periodo = _periodo(argumentos, ctx)
+    contagem = {status: 0 for status in STATUS}
+    for linha in ctx.agendamentos.contar_por_status(ctx.psicologo_id, de, ate):
+        contagem[linha["status"]] = linha["total"]
+    dados = {"periodo": periodo, "por_status": contagem, "total": sum(contagem.values())}
+    return ResultadoFuncao(para_modelo=dados, para_tela=dados)
+
+
+def _resumo_financeiro(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
+    de, ate, periodo = _periodo(argumentos, ctx)
+    totais = ctx.cobrancas.totais_do_psicologo(ctx.psicologo_id, de, ate)
+    dados = {
+        "periodo": periodo,
+        "quantidade_cobrancas": totais["quantidade"],
+        "total_cobrado": _dinheiro(totais["total_cobrado"]),
+        "total_recebido": _dinheiro(totais["total_recebido"]),
+        "total_em_aberto": _dinheiro(totais["total_em_aberto"]),
+    }
+    return ResultadoFuncao(para_modelo=dados, para_tela=dados)
+
+
+def _cobrancas_pendentes(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
+    linhas = ctx.cobrancas.com_saldo_do_psicologo(ctx.psicologo_id)
+    total = sum((linha["saldo"] for linha in linhas), Decimal("0"))
+    agregado = {"quantidade": len(linhas), "total_em_aberto": _dinheiro(total)}
+    lista = [
+        {
+            "cobranca_id": str(linha["id"]),
+            "paciente_id": str(linha["paciente_id"]),
+            "paciente_nome": linha["paciente_nome"],
+            "atendimento_inicio": _local(linha["atendimento_inicio"], ctx),
+            "valor": _dinheiro(linha["valor"]),
+            "total_pago": _dinheiro(linha["total_pago"]),
+            "saldo": _dinheiro(linha["saldo"]),
+            "situacao": linha["situacao"],
+            "data_vencimento": (
+                linha["data_vencimento"].isoformat() if linha["data_vencimento"] else None
+            ),
+        }
+        for linha in linhas
+    ]
+    return ResultadoFuncao(para_modelo=agregado, para_tela={**agregado, "cobrancas": lista})
+
+
+def _horarios_livres(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
+    de_data, ate_data = _datas(argumentos)
+    periodo = {"de": de_data.isoformat(), "ate": ate_data.isoformat()}
+    if (ate_data - de_data).days + 1 > DIAS_MAXIMOS_HORARIOS_LIVRES:
+        dados = {
+            "periodo": periodo,
+            "erro": f"O período máximo é de {DIAS_MAXIMOS_HORARIOS_LIVRES} dias.",
+        }
+        return ResultadoFuncao(para_modelo=dados, para_tela=dados)
+
+    de, ate = _limites(de_data, ate_data, ctx)
+    ocupados = [
+        (linha["inicio"], linha["fim"])
+        for linha in ctx.agendamentos.ocupados_no_periodo(ctx.psicologo_id, de, ate)
+    ]
+    livres = intervalos_livres(
+        ctx.horarios.listar_por_psicologo(ctx.psicologo_id),
+        ocupados, de_data, ate_data, ctx.agora, ctx.fuso,
+    )
+    dados = {
+        "periodo": periodo,
+        "horarios": [
+            {"inicio": _local(inicio, ctx), "fim": _local(fim, ctx)} for inicio, fim in livres
+        ],
+    }
+    return ResultadoFuncao(para_modelo=dados, para_tela=dados)
+
+
+def _faltas_no_periodo(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
+    de, ate, periodo = _periodo(argumentos, ctx)
+    faltas = {"com_cobranca": 0, "sem_cobranca": 0}
+    cancelamentos = {"com_cobranca": 0, "sem_cobranca": 0}
+    for linha in ctx.agendamentos.contar_faltas_e_cancelamentos_pelo_paciente(
+        ctx.psicologo_id, de, ate
+    ):
+        grupo = faltas if linha["status"] == "falta" else cancelamentos
+        grupo["com_cobranca" if linha["com_cobranca"] else "sem_cobranca"] += linha["total"]
+    dados = {"periodo": periodo, "faltas": faltas, "cancelamentos_pelo_paciente": cancelamentos}
+    return ResultadoFuncao(para_modelo=dados, para_tela=dados)
+
+
+def _sugerir_agendamento(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
+    inicio = _data_hora(argumentos.get("inicio"), ctx)
+    modalidade = argumentos.get("modalidade")
+    if modalidade not in ("presencial", "online"):
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
+    paciente = _paciente_da_mencao(argumentos, ctx)
+    if paciente is None:
+        return _sem_sugestao(PACIENTE_NAO_IDENTIFICADO)
+
+    proposta_token = {
+        "tipo": "agendamento",
+        "paciente_id": str(paciente["id"]),
+        "inicio": inicio.astimezone(timezone.utc).isoformat(),
+        "modalidade": modalidade,
+    }
+    proposta_tela = {
+        "tipo": "agendamento",
+        "paciente_id": str(paciente["id"]),
+        "paciente_nome": paciente["nome_completo"],
+        "inicio": _local(inicio, ctx),
+        "modalidade": modalidade,
+    }
+    return _com_sugestao(proposta_token, proposta_tela)
+
+
+def _sugerir_cancelamento(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
+    inicio = _data_hora(argumentos.get("inicio"), ctx)
+    paciente = _paciente_da_mencao(argumentos, ctx)
+    if paciente is None:
+        return _sem_sugestao(PACIENTE_NAO_IDENTIFICADO)
+    agendamento = ctx.agendamentos.buscar_em_aberto_por_paciente_e_inicio(
+        ctx.psicologo_id, str(paciente["id"]), inicio
+    )
+    if agendamento is None:
+        return _sem_sugestao(AGENDAMENTO_NAO_ENCONTRADO)
+
+    proposta_token = {"tipo": "cancelamento", "agendamento_id": str(agendamento["id"])}
+    proposta_tela = {
+        "tipo": "cancelamento",
+        "agendamento_id": str(agendamento["id"]),
+        "paciente_id": str(paciente["id"]),
+        "paciente_nome": paciente["nome_completo"],
+        "inicio": _local(agendamento["inicio"], ctx),
+        "fim": _local(agendamento["fim"], ctx),
+        "modalidade": agendamento["modalidade"],
+        "status": agendamento["status"],
+    }
+    return _com_sugestao(proposta_token, proposta_tela)
+
+
+_EXECUTORES = {
+    "resumo_atendimentos": _resumo_atendimentos,
+    "resumo_financeiro": _resumo_financeiro,
+    "cobrancas_pendentes": _cobrancas_pendentes,
+    "horarios_livres": _horarios_livres,
+    "faltas_no_periodo": _faltas_no_periodo,
+    "sugerir_agendamento": _sugerir_agendamento,
+    "sugerir_cancelamento": _sugerir_cancelamento,
+}
+
+
+# --------------------------------------------------------------------------
+# Apoio
+# --------------------------------------------------------------------------
+
+
+def _com_sugestao(proposta_token: dict, proposta_tela: dict) -> ResultadoFuncao:
+    """O modelo só fica sabendo que a proposta foi enviada. A proposta vai para a tela."""
+    return ResultadoFuncao(
+        para_modelo={"situacao": ENVIADA_PARA_APROVACAO},
+        para_tela={"situacao": ENVIADA_PARA_APROVACAO},
+        proposta_token=proposta_token,
+        proposta_tela=proposta_tela,
+    )
+
+
+def _sem_sugestao(situacao: str) -> ResultadoFuncao:
+    return ResultadoFuncao(para_modelo={"situacao": situacao}, para_tela={"situacao": situacao})
+
+
+def _paciente_da_mencao(argumentos: dict, ctx: Contexto) -> dict | None:
+    """Troca o marcador pelo paciente. Marcador fora do mapa: paciente não identificado."""
+    marcador = argumentos.get("paciente")
+    if not isinstance(marcador, str):
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
+    paciente_id = ctx.mencoes.get(marcador.strip().lstrip("@").upper())
+    if paciente_id is None:
+        return None
+    return ctx.pacientes.buscar_por_id(paciente_id)
+
+
+def _datas(argumentos: dict) -> tuple[date, date]:
+    try:
+        de = date.fromisoformat(argumentos["de"])
+        ate = date.fromisoformat(argumentos["ate"])
+    except (KeyError, TypeError, ValueError) as erro:
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA) from erro
+    if ate < de:
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
+    return de, ate
+
+
+def _limites(de: date, ate: date, ctx: Contexto) -> tuple[datetime, datetime]:
+    """Datas inclusivas no fuso da clínica viram o intervalo semiaberto da D-E6-8."""
+    return (
+        datetime.combine(de, time(0), tzinfo=ctx.fuso),
+        datetime.combine(ate + timedelta(days=1), time(0), tzinfo=ctx.fuso),
+    )
+
+
+def _periodo(argumentos: dict, ctx: Contexto) -> tuple[datetime, datetime, dict]:
+    de, ate = _datas(argumentos)
+    inicio, fim = _limites(de, ate, ctx)
+    return inicio, fim, {"de": de.isoformat(), "ate": ate.isoformat()}
+
+
+def _data_hora(texto, ctx: Contexto) -> datetime:
+    try:
+        valor = datetime.fromisoformat(texto)
+    except (TypeError, ValueError) as erro:
+        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA) from erro
+    return valor if valor.tzinfo is not None else valor.replace(tzinfo=ctx.fuso)
+
+
+def _local(momento: datetime, ctx: Contexto) -> str:
+    return momento.astimezone(ctx.fuso).isoformat()
+
+
+def _dinheiro(valor: Decimal) -> str:
+    return f"{Decimal(valor):.2f}"

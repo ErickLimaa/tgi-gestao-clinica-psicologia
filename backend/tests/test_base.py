@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -120,6 +121,36 @@ def test_outro_erro_http_usa_mensagem_generica_sem_texto_original():
 
     assert resposta.status_code == 418
     assert resposta.json() == {"detalhe": "Não foi possível atender a requisição."}
+
+
+# --------------------------------------------------------------------------
+# 2b. Corpo que não é JSON válido
+# --------------------------------------------------------------------------
+
+
+class _DadosDeTeste(BaseModel):
+    email: str
+
+
+def test_json_invalido_aponta_o_corpo_e_nao_a_posicao_do_erro():
+    """O Pydantic põe no caminho a posição do erro no texto (por exemplo, 10). O campo
+    sai como "corpo", porque o problema é o corpo inteiro."""
+    app = FastAPI()
+    registrar_tratadores(app)
+
+    @app.post("/teste")
+    def rota_de_teste(dados: _DadosDeTeste):
+        return {}
+
+    resposta = TestClient(app).post(
+        "/teste", content=b'{"email": ', headers={"Content-Type": "application/json"}
+    )
+
+    assert resposta.status_code == 422
+    assert resposta.json() == {
+        "detalhe": "O corpo da requisição não é um JSON válido.",
+        "erros": [{"campo": "corpo", "mensagem": "O corpo da requisição não é um JSON válido."}],
+    }
 
 
 # --------------------------------------------------------------------------
@@ -244,6 +275,7 @@ def test_configuracao_em_uso_e_a_dos_testes_e_nao_a_do_env():
     assert config.validar_digito_cpf is False
     assert config.google_configurado is False
     assert config.chaves_criptografia == ()
+    assert config.ia_configurada is False
 
 
 def test_nenhum_teste_acessa_a_rede():

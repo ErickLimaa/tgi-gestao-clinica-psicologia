@@ -31,6 +31,9 @@ PADROES = {
     "GOOGLE_CLIENT_SECRET": "",
     "GOOGLE_REDIRECT_URI": "http://localhost:8000/api/integracoes/google/callback",
     "CHAVES_CRIPTOGRAFIA": "",
+    "IA_URL_BASE": "https://api.groq.com/openai/v1",
+    "IA_CHAVE_API": "",
+    "IA_MODELO": "openai/gpt-oss-120b",
 }
 
 log = logging.getLogger(__name__)
@@ -78,6 +81,11 @@ class Config:
     google_redirect_uri: str = PADROES["GOOGLE_REDIRECT_URI"]
     # Chaves Fernet. A primeira cifra; todas decifram. Nunca geradas aqui.
     chaves_criptografia: tuple[str, ...] = ()
+    # Assistente de IA (Etapa 11): API compatível com OpenAI, provedor Groq.
+    # Sem a chave, as rotas do assistente respondem 503, e o resto funciona.
+    ia_url_base: str = PADROES["IA_URL_BASE"]
+    ia_chave_api: str = ""
+    ia_modelo: str = PADROES["IA_MODELO"]
 
     @property
     def em_desenvolvimento(self) -> bool:
@@ -95,6 +103,10 @@ class Config:
     @property
     def google_configurado(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def ia_configurada(self) -> bool:
+        return bool(self.ia_chave_api)
 
 
 def _texto(variaveis: dict[str, str], nome: str) -> str:
@@ -204,6 +216,9 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
         google_client_secret=_texto(variaveis, "GOOGLE_CLIENT_SECRET"),
         google_redirect_uri=_texto(variaveis, "GOOGLE_REDIRECT_URI"),
         chaves_criptografia=chaves_criptografia,
+        ia_url_base=_texto(variaveis, "IA_URL_BASE").rstrip("/"),
+        ia_chave_api=_texto(variaveis, "IA_CHAVE_API"),
+        ia_modelo=_texto(variaveis, "IA_MODELO"),
     )
 
 

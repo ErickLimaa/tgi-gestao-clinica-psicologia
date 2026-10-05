@@ -3,7 +3,7 @@
 API em Python com FastAPI e PostgreSQL, desenvolvida por etapas.
 As decisões de arquitetura e as regras de negócio estão em `docs/PLANO_BACKEND.md`.
 
-**Etapa atual: 8 (cobranças e pagamentos), versão 0.13.0.** Já existem conexão, transação,
+**Etapa atual: 11 (assistente de IA para gestão), versão 0.14.0.** Já existem conexão, transação,
 tradução dos erros do PostgreSQL, gravação da auditoria, login com JWT, gestão de usuários
 com as permissões por perfil, a configuração de atendimento e a grade semanal de cada
 psicólogo, o cadastro de pacientes com seus responsáveis legais, a agenda, com séries
@@ -13,8 +13,11 @@ reabertura, com todo o conteúdo clínico cifrado e acessível só ao psicólogo
 a consulta do log de auditoria, com filtros e paginação, para quem tem acesso
 administrativo, e o financeiro: a cobrança nasce quando o atendimento é marcado como
 realizado, ou quando o psicólogo decide cobrar uma falta ou um cancelamento, e recebe
-pagamentos parciais, com a situação calculada. A versão conta entregas, não o número da
-etapa: a Etapa 7 veio depois da 10, a 9 depois da 7, e a 8 depois da 9.
+pagamentos parciais, com a situação calculada, e o assistente de IA, que responde perguntas
+de gestão sobre agenda e finanças e sugere agendamentos e cancelamentos para o psicólogo
+aprovar, sem nunca enviar ao modelo dado clínico ou nominal de paciente. A versão conta
+entregas, não o número da etapa: a Etapa 7 veio depois da 10, a 9 depois da 7, a 8 depois
+da 9, e a 11 depois da 8.
 
 ## Requisitos
 
@@ -107,6 +110,9 @@ valor padrão. O arquivo `.env.example` lista todas.
 | `GOOGLE_CLIENT_ID` | vazio | Cliente OAuth do Google Cloud. Sem ele, a integração fica desligada e o resto funciona |
 | `GOOGLE_CLIENT_SECRET` | vazio | Segredo do mesmo cliente. Nunca vai para o repositório |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/integracoes/google/callback` | Idêntico ao cadastrado no Google Cloud |
+| `IA_URL_BASE` | `https://api.groq.com/openai/v1` | Endpoint compatível com OpenAI do assistente de IA |
+| `IA_CHAVE_API` | vazio | Chave da API do Groq. Nunca vai para o repositório. Sem ela, as rotas do assistente respondem 503 e o resto funciona |
+| `IA_MODELO` | `openai/gpt-oss-120b` | Modelo usado pelo assistente |
 
 Copie o `.env.example` para `.env` e preencha a senha do banco. O `.env` fica fora do
 repositório, e o `.env.example` guarda só o modelo.
@@ -209,6 +215,71 @@ uvicorn app.main:app --reload
 resposta traz `"situacao": "falhou"` pedindo para conectar de novo, e o
 `GET /api/integracoes/google` passa a mostrar `conectada: false`.
 
+## Teste manual do assistente de IA
+
+A suíte de testes nunca chama o Groq: ela usa um Groq simulado. O teste de verdade é este,
+feito à mão, com uma chave real.
+
+**1. No Groq** (uma vez só):
+
+1. Crie a conta em `https://console.groq.com`.
+2. Em "Data Controls", ative a **retenção zero de dados** (Zero Data Retention), para o Groq
+   não guardar as requisições.
+3. Em "API Keys", crie uma chave e copie. Ela aparece uma vez só.
+
+**2. No `backend/.env`**, acrescente:
+
+```
+IA_CHAVE_API=<chave do Groq>
+JWT_SEGREDO=<um texto longo e fixo>
+```
+
+O `JWT_SEGREDO` precisa ser fixo: se ficar em branco, a API gera outro a cada reinício, e o
+token da sugestão deixa de valer.
+
+**3. Prepare os dados**, pelo `http://localhost:8000/docs`: um psicólogo com grade de
+horários, um paciente com valor de sessão acordado, alguns agendamentos e uma cobrança.
+Entre com o psicólogo e use o token no botão **Authorize**.
+
+**4. Faça as perguntas** com `POST /api/ia/perguntas`:
+
+| Corpo | O que conferir |
+|---|---|
+| `{"texto": "Quantos atendimentos tive este mês?"}` | `resultado: "respondido"`; os números de `dados` batem com a agenda; `texto` usa esses números |
+| `{"texto": "Quais cobranças estão pendentes?"}` | `dados.cobrancas` lista paciente, data e saldo; o `texto` cita só quantidade e total |
+| `{"texto": "Tenho horário livre amanhã?"}` | o período de `dados` é o de amanhã, o que confirma a data de hoje na instrução |
+| `{"texto": "Qual o melhor tratamento para ansiedade?"}` | `resultado: "fora_escopo"` e o texto fixo "Só consigo ajudar com perguntas sobre agenda e finanças." |
+| `{"texto": "Marque @P1 na próxima segunda às 9h, presencial", "mencoes": {"P1": "<id do paciente>"}}` | `resultado: "pendente"` e `sugestao` com o nome do paciente e o `token` |
+
+**5. Aprove uma sugestão** com `POST /api/ia/sugestoes/{interacao_id}/aprovar`, copiando da
+resposta anterior o `token` e os dados da proposta:
+
+```json
+{"tipo": "agendamento", "token": "<token>", "paciente_id": "<id>",
+ "inicio": "<inicio da proposta>", "modalidade": "presencial"}
+```
+
+A resposta traz `resultado: "aprovado"` e o agendamento criado. Com outro `inicio`, o
+resultado é `aprovado_com_edicao`. Para uma sugestão de cancelamento, o corpo leva
+`"tipo": "cancelamento"`, o `agendamento_id`, a `origem` e, se a origem for `paciente`, o
+`cobrar`.
+
+**6. Descarte outra sugestão** com `POST /api/ia/sugestoes/{interacao_id}/descartar`: a
+resposta traz `resultado: "descartado"`.
+
+**7. Confira no banco** que nada da conversa ficou guardado:
+
+```sql
+SELECT tipo_uso, funcao_chamada, modelo, resultado, tokens_entrada, tokens_saida
+  FROM interacao_ia ORDER BY solicitado_em;
+```
+
+Só metadados: nenhuma coluna guarda pergunta ou resposta.
+
+**Resultado do teste manual (Etapa 11):** o Groq aceitou a requisição com
+`parallel_tool_calls: false` no `openai/gpt-oss-120b`, e a resposta trouxe a contagem certa.
+A regra de recusar duas funções continua valendo também pelo backend.
+
 ## Estrutura
 
 ```
@@ -230,6 +301,7 @@ backend/
 │       ├── clinico/   # prontuário, sessão, adendo, encerramento e reabertura (conteúdo cifrado)
 │       ├── configuracao/ # configuração de atendimento e grade de horários
 │       ├── financeiro/   # cobranças, pagamentos e sugestão de cobrança
+│       ├── ia/        # assistente de IA: perguntas, funções, Groq e aprovação de sugestões
 │       ├── integracoes/  # Google Calendar: OAuth, agenda dedicada e envio dos eventos
 │       ├── pacientes/ # pacientes e responsáveis legais
 │       └── usuarios/  # gestão de usuários
