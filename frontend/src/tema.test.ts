@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+
+import { MARCA } from "./marca";
+import { tema } from "./tema";
+
+// Contraste do WCAG 2.1: (L1 + 0,05) / (L2 + 0,05), com a luminância relativa.
+function luminancia(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const canal = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return canal <= 0.03928 ? canal / 12.92 : ((canal + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contraste(a: string, b: string): number {
+  const [clara, escura] = [luminancia(a), luminancia(b)].sort((x, y) => y - x);
+  return (clara + 0.05) / (escura + 0.05);
+}
+
+describe("cores do tema", () => {
+  it("a primary do tema é a versão acessível da cor da marca", () => {
+    expect(tema.palette.primary.main).toBe(MARCA.cores.principalAcessivel);
+    expect(tema.palette.primary.contrastText).toBe("#FFFFFF");
+  });
+
+  it("texto branco sobre a primary passa dos 4,5:1 do WCAG AA", () => {
+    expect(contraste(tema.palette.primary.main, "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("a cor da marca não serve para texto branco, e por isso não é a primary", () => {
+    expect(contraste(MARCA.cores.principal, "#FFFFFF")).toBeLessThan(4.5);
+  });
+
+  it("o texto usa a cor escura da marca", () => {
+    expect(tema.palette.text.primary).toBe(MARCA.cores.textoEscuro);
+  });
+});

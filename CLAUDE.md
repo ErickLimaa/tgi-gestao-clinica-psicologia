@@ -1,7 +1,7 @@
 # Sistema de Gestão para Clínicas de Psicologia (TGI)
 
 Trabalho de graduação (TGI-2), Universidade Cruzeiro do Sul.
-Backend em Python com FastAPI e PostgreSQL, frontend em React (ainda não iniciado).
+Backend em Python com FastAPI e PostgreSQL, frontend em React com TypeScript, em `frontend/` (em andamento, ver seção "Frontend").
 
 Responda sempre em português do Brasil.
 
@@ -483,11 +483,107 @@ Google é sempre o simulado, com `httpx.MockTransport`.
 **O `.env` nunca vai para o repositório, e a senha nunca aparece em código, log ou
 mensagem.**
 
+## Frontend
+
+React com TypeScript, MUI e Vite, em `frontend/`. Plano e etapas em
+`docs/PLANO_FRONTEND.md`. A especificação de cada etapa fica em `docs/ETAPA_F<n>.md`.
+Vale o mesmo processo do backend: uma etapa por vez, plano antes do código, testes
+em cada etapa.
+
+**Decisões:** F-1 TypeScript; F-2 MUI; F-3 FullCalendar só com as visões gratuitas
+(dia, semana e mês); F-4 token do login no `sessionStorage` (sobrevive ao F5 e some ao
+fechar a aba). A única exceção é o "Lembrar meu e-mail": marcado, depois de um login
+bem-sucedido, guarda **só o e-mail** no `localStorage`, na chave `clinica.email`
+(`src/auth/emailLembrado.ts`); desmarcado, apaga a chave. A senha e o token nunca vão
+para o `localStorage`: a senha fica a cargo do gerenciador de senhas do navegador, que
+reconhece os campos pelo `autocomplete` (`username` e `current-password`). Nenhum
+outro dado vai para o armazenamento do navegador. Fuso fixo `America/Sao_Paulo` em
+`src/utilitarios/datas.ts`, igual ao `FUSO_HORARIO` do backend: nenhuma rota informa o
+fuso. Fonte do sistema no tema, sem pacote de fonte nem chamada externa.
+
+**Identidade visual** (seção 8 do plano): nome MindCare, cores `#28958A` (principal,
+da marca, nos destaques e fundos claros), `#207A71` (versão acessível, com 5,1:1 de
+contraste com o branco: fundo dos botões e todo texto branco sobre a cor, e a
+`primary` do tema) e `#101D2B` (texto escuro). Logo e ícone em `src/assets/`, com o
+ícone também como favicon. Nome, slogan, cores e imagens ficam só em `src/marca.ts`; o tema, a barra e
+o login leem dali. "Esqueci minha senha" leva à tela provisória `/esqueci-senha`, até a
+recuperação de senha por e-mail, na etapa RS, logo depois da F1.
+
+**Bibliotecas aprovadas:** react, react-dom, typescript, react-router, @mui/material,
+@emotion/react, @emotion/styled, @mui/icons-material, @mui/x-date-pickers, dayjs,
+@fullcalendar/react com as visões daygrid, timegrid e interaction (a partir da F3) e
+vite. Só para desenvolvimento: @vitejs/plugin-react, @types/react, @types/react-dom,
+vitest, @testing-library/react, @testing-library/dom e jsdom.
+**Não aprovadas:** axios, @tanstack/react-query, Redux e similares, react-hook-form,
+formik, Playwright, Cypress, @testing-library/user-event, msw e pacotes de fonte. Para
+usar qualquer outra, peça aprovação antes, como no backend.
+
+**Estrutura** (`frontend/src/`): `api/` (a função `requisicao`, o `ErroApi` e os tipos
+das respostas), `auth/` (token, contexto do usuário logado, proteção de rotas e
+login), `layout/` (barra, menu e a lista de telas em `telas.tsx`), `utilitarios/`
+(datas e dinheiro) e `telas/<nome>/`, uma pasta por tela. Os testes ficam ao lado do
+arquivo testado (`*.test.ts` / `*.test.tsx`). Toda tela nova entra na lista `TELAS`
+de `layout/telas.tsx`, com os perfis e o `administrativo`: o menu e a proteção da
+rota leem dela.
+
+**Usuário logado:** vem do `usuario` da resposta do login e, no F5, de
+`GET /api/usuarios/eu`. Fica só no estado do React. O token nunca é decodificado no
+frontend.
+
+### Regras do frontend
+
+1. **O backend é a fonte da verdade.** A tela não reimplementa regra de negócio:
+   valida o básico para ajudar o usuário (campo obrigatório, formato) e mostra a
+   mensagem que o backend devolver.
+2. **Erros:** toda chamada passa pela `requisicao` de `src/api/cliente.ts`, que
+   transforma a resposta da regra 11 num `ErroApi` com `status`, `detalhe`, `erros` e
+   `extras`. A tela mostra o `detalhe` e destaca o campo pelo nome
+   (`mensagemDoCampo`). Nunca mostra texto técnico em inglês. Falha de rede: "Não
+   foi possível conectar ao servidor.".
+3. **401:** apaga o token e volta para o login com a mensagem "Sua sessão expirou.
+   Entre novamente.". Na requisição de login, o 401 é só o erro de e-mail ou senha.
+   O token dura 60 minutos e não há renovação (D2).
+4. **Controle otimista:** toda edição envia o `atualizado_em` lido. No 409, a tela
+   avisa que outra pessoa alterou o registro e recarrega os dados.
+5. **Permissões:** o menu e os botões aparecem conforme o perfil e o
+   `acesso_administrativo`, mas isso é só conveniência. Quem garante é o backend.
+6. **Dado clínico:** nunca vai para `console.log`, para a URL, para o
+   `sessionStorage` nem para mensagens de erro. Só aparece na tela do psicólogo
+   responsável. A camada da API nunca escreve no console o corpo enviado nem o
+   recebido.
+7. **Nenhum segredo no frontend.** O endereço da API vem do `VITE_API_URL`. Chave do
+   Groq, segredo do Google e qualquer outra chave ficam só no backend.
+8. **Datas** aparecem no fuso da clínica e no formato brasileiro (`dd/mm/aaaa`, 24
+   horas), pelas funções de `src/utilitarios/datas.ts`. Data pura (`2026-10-05`) não
+   passa por fuso. **Dinheiro** aparece como `R$ 1.234,56`, por
+   `src/utilitarios/dinheiro.ts`, a partir do valor em texto que a API devolve, sem
+   converter para número de ponto flutuante.
+9. **Tipos:** os tipos TypeScript das respostas seguem os schemas da API, e o nome
+   dos campos é o mesmo do backend.
+
+**Testes:** a suíte não depende do `.env` (o `vite.config.ts` fixa
+`VITE_API_URL=http://api.teste` e `TZ=UTC`). Nenhum teste acessa a rede: o
+`src/testes/preparacao.ts` troca o `fetch` por um que falha o teste, e cada teste
+simula a API com `simularApi`, de `src/testes/auxiliares.tsx`.
+
+**Limitação conhecida (sair):** não há rota de saída no backend, e o JWT não é
+revogado. "Sair" apaga o token do navegador, mas uma cópia dele continua válida até
+vencer, em no máximo 60 minutos.
+
+```powershell
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, com o backend em http://localhost:8000
+npm test           # Vitest
+npm run build      # confere os tipos e gera dist/
+```
+
 ## Documentação de apoio
 
 | Arquivo | Conteúdo |
 |---|---|
 | `docs/PLANO_BACKEND.md` | Decisões aprovadas, divergências, bibliotecas e plano das etapas |
+| `docs/PLANO_FRONTEND.md` | Decisões, bibliotecas, regras e etapas do frontend |
 | `docs/ANALISE_BACKEND.md` | Análise do modelo: tabelas, relacionamentos e regras por área |
 | `backend/sql/001_criacao_banco.sql` | O modelo do banco |
 | `backend/sql/testes_banco.sql` | 59 testes das regras do banco, usados no artigo |

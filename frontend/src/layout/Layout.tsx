@@ -1,0 +1,127 @@
+import { useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
+import {
+  AppBar,
+  Box,
+  Button,
+  Drawer,
+  IconButton,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Toolbar,
+  Typography,
+} from "@mui/material";
+import LogoutIcon from "@mui/icons-material/Logout";
+import MenuIcon from "@mui/icons-material/Menu";
+
+import { useAuth } from "../auth/ContextoAuth";
+import { MARCA } from "../marca";
+import { itensDoMenu } from "./telas";
+
+const LARGURA_MENU = 240;
+
+function ativo(caminho: string, atual: string): boolean {
+  return caminho === "/" ? atual === "/" : atual === caminho || atual.startsWith(`${caminho}/`);
+}
+
+export function Layout() {
+  const { usuario, sair } = useAuth();
+  const local = useLocation();
+  const [gavetaAberta, setGavetaAberta] = useState(false);
+
+  // A RotaProtegida em volta do Layout garante o usuário.
+  if (!usuario) {
+    return null;
+  }
+
+  const menu = (
+    <Box component="nav" aria-label="Menu principal">
+      <Toolbar />
+      <List>
+        {itensDoMenu(usuario).map(({ caminho, rotulo, icone: Icone }) => (
+          <ListItemButton
+            key={caminho}
+            component={NavLink}
+            to={caminho}
+            selected={ativo(caminho, local.pathname)}
+            onClick={() => setGavetaAberta(false)}
+          >
+            <ListItemIcon>
+              <Icone />
+            </ListItemIcon>
+            <ListItemText primary={rotulo} />
+          </ListItemButton>
+        ))}
+      </List>
+    </Box>
+  );
+
+  return (
+    <Box sx={{ display: "flex", minHeight: "100vh" }}>
+      {/* Barra clara, para o ícone da marca aparecer com as cores originais. */}
+      <AppBar
+        position="fixed"
+        color="inherit"
+        elevation={0}
+        sx={{ zIndex: (tema) => tema.zIndex.drawer + 1, borderBottom: 1, borderColor: "divider" }}
+      >
+        <Toolbar>
+          <IconButton
+            color="inherit"
+            edge="start"
+            aria-label="Abrir menu"
+            onClick={() => setGavetaAberta(true)}
+            sx={{ mr: 2, display: { md: "none" } }}
+          >
+            <MenuIcon />
+          </IconButton>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexGrow: 1, minWidth: 0 }}>
+            <Box component="img" src={MARCA.icone} alt="" sx={{ width: 36, height: 36 }} />
+            <Typography variant="h6" component="div" noWrap sx={{ fontWeight: 700 }}>
+              {MARCA.nome}
+            </Typography>
+          </Box>
+          <Typography variant="body2" noWrap sx={{ mr: 2, display: { xs: "none", sm: "block" } }}>
+            {usuario.nome}
+          </Typography>
+          <Button color="inherit" startIcon={<LogoutIcon />} onClick={sair}>
+            Sair
+          </Button>
+        </Toolbar>
+      </AppBar>
+
+      {/* Tela estreita: gaveta que abre pelo botão. Só monta quando aberta. */}
+      <Drawer
+        variant="temporary"
+        open={gavetaAberta}
+        onClose={() => setGavetaAberta(false)}
+        sx={{
+          display: { xs: "block", md: "none" },
+          "& .MuiDrawer-paper": { width: LARGURA_MENU },
+        }}
+      >
+        {menu}
+      </Drawer>
+
+      {/* Tela larga: menu fixo. */}
+      <Drawer
+        variant="permanent"
+        sx={{
+          display: { xs: "none", md: "block" },
+          width: LARGURA_MENU,
+          flexShrink: 0,
+          "& .MuiDrawer-paper": { width: LARGURA_MENU, boxSizing: "border-box" },
+        }}
+      >
+        {menu}
+      </Drawer>
+
+      <Box component="main" sx={{ flexGrow: 1, p: 3, minWidth: 0 }}>
+        <Toolbar />
+        <Outlet />
+      </Box>
+    </Box>
+  );
+}

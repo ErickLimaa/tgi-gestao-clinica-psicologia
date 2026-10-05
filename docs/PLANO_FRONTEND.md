@@ -1,0 +1,226 @@
+# Plano do frontend
+
+Sistema de Gestão para Clínicas de Psicologia (TGI) · Versão 1 · 05/10/2026
+
+O backend está completo, com todas as funcionalidades das Etapas 1 a 11. Este
+plano organiza o frontend do mesmo jeito que o backend foi organizado: decisões
+registradas, bibliotecas propostas antes de entrar, uma etapa por vez e testes
+em cada etapa.
+
+Marcações: **[REQUISITO]** já definido; **[SUGESTÃO]** proposta; **[DECISÃO
+NECESSÁRIA]** precisa de aprovação; **[IMPLEMENTAÇÃO]** pode ser feito sem nova
+decisão.
+
+---
+
+## 1. Decisões aprovadas (05/10/2026)
+
+**[REQUISITO]** React no frontend, definido desde o artigo inicial.
+
+- **F-1. TypeScript.** A API tem dezenas de rotas, e os tipos fazem o editor
+  apontar na hora um campo com nome errado.
+- **F-2. MUI (Material UI)** para os componentes visuais: tabelas, formulários,
+  botões, diálogos e seletor de datas, no estilo Material Design.
+- **F-3. FullCalendar** para a agenda, só com as visões gratuitas (dia, semana
+  e mês, licença MIT). As visões pagas de linha do tempo não serão usadas.
+- **F-4. Token do login no `sessionStorage`.** Sobrevive ao F5 e some ao fechar
+  a aba. Nenhum outro dado vai para o armazenamento do navegador.
+  *Ajustada em 05/10/2026 (seção 8): o "Lembrar meu e-mail" guarda só o e-mail
+  no `localStorage`. O token continua só no `sessionStorage`.*
+
+---
+
+## 2. Bibliotecas
+
+### 2.1 Já decididas
+
+| Biblioteca | Para quê |
+|---|---|
+| `react`, `react-dom` | a base |
+| `typescript` | F-1 |
+| `@mui/material` e o que ele exige (`@emotion/react`, `@emotion/styled`) | F-2 |
+| `@fullcalendar/react` e as visões `daygrid`, `timegrid` e `interaction` | F-3 |
+
+### 2.2 Propostas e aprovadas pelo Erick (05/10/2026)
+
+As quatro abaixo foram aprovadas. Cada uma com o problema que resolve,
+vantagens, desvantagens e se é necessária ou opcional.
+
+| # | Biblioteca | Problema que resolve | Vantagens | Desvantagens | Classificação |
+|---|---|---|---|---|---|
+| L1 | `vite` | criar, rodar e empacotar o projeto React | padrão atual, rápido, recomendado pela própria documentação do React | nenhuma relevante | **Necessária** (algum empacotador é obrigatório) |
+| L2 | `react-router` | navegar entre telas com endereço próprio (`/agenda`, `/pacientes/:id`) e proteger telas por perfil | padrão de fato em React; F5 continua na mesma tela | um conceito a mais | **Necessária** para um sistema com várias telas |
+| L3 | `@mui/x-date-pickers` + `dayjs` | escolher datas e horários nos formulários, no fuso da clínica | seletor pronto e no mesmo visual do MUI; `dayjs` é pequeno | duas dependências | **Recomendada** (a alternativa é o campo de data do navegador, que varia entre navegadores) |
+| L4 | `vitest` + `@testing-library/react` (só para desenvolvimento) | testar componentes e a camada de acesso à API | integrado ao Vite; mesmo papel do `pytest` no backend | testes de tela são mais lentos de escrever | **Recomendada**, para manter a regra de cada etapa ter testes |
+
+### 2.3 Aprovadas na Etapa F1 (05/10/2026)
+
+| # | Biblioteca | Problema que resolve | Classificação |
+|---|---|---|---|
+| L5 | `@mui/icons-material` | ícones no mesmo visual do MUI (menu, sair e os das próximas telas) | aprovada desde já, em vez de desenhar os ícones à mão, porque as próximas etapas vão precisar de muitos |
+| L6 | `@vitejs/plugin-react` (desenvolvimento) | plugin oficial do Vite para React: JSX e recarga rápida das telas | **Necessária** |
+| L7 | `@types/react`, `@types/react-dom` (desenvolvimento) | tipos do React para o TypeScript conferir os componentes (F-1) | **Necessária** |
+| L8 | `@testing-library/dom`, `jsdom` (desenvolvimento) | dependência obrigatória do `@testing-library/react` e o navegador simulado dos testes | **Necessária** para a L4 |
+
+Também decidido na F1: fuso fixo `America/Sao_Paulo` em
+`src/utilitarios/datas.ts` (nenhuma rota informa o fuso) e fonte do sistema no
+tema, sem pacote de fonte nem chamada externa.
+
+**Não recomendadas agora:**
+
+| Biblioteca | Motivo |
+|---|---|
+| `axios` | o `fetch` do navegador basta; uma função própria trata token, erros e o formato `{"detalhe"}` |
+| `@tanstack/react-query`, Redux e similares | gerenciamento de estado e cache que o projeto não precisa; um gancho (hook) simples por tela basta |
+| `react-hook-form`, `formik` | os formulários são pequenos; o estado do próprio React basta |
+| Playwright, Cypress | testes de ponta a ponta no navegador ficam para a Etapa 12, se houver tempo |
+
+---
+
+## 3. Regras para o frontend
+
+Valem para todas as etapas e vão para o `CLAUDE.md`, numa seção nova.
+
+1. **O backend é a fonte da verdade.** A tela não reimplementa regra de
+   negócio: valida o básico para ajudar o usuário (campo obrigatório, formato) e
+   mostra a mensagem que o backend devolver.
+2. **Erros:** toda resposta de erro vem no formato da regra 11
+   (`{"detalhe": ..., "erros": [{"campo", "mensagem"}]}`). A tela mostra o
+   `detalhe` e destaca o campo pelo nome. Nunca mostra texto técnico em inglês.
+3. **401:** apaga o token e volta para o login com a mensagem "Sua sessão
+   expirou. Entre novamente.". O token dura 60 minutos e não há renovação (D2).
+4. **Controle otimista:** toda edição envia o `atualizado_em` lido. No 409,
+   a tela avisa que outra pessoa alterou o registro e recarrega os dados.
+5. **Permissões:** o menu e os botões aparecem conforme o perfil e o
+   `acesso_administrativo`, mas isso é só conveniência. Quem garante é o backend.
+6. **Dado clínico:** nunca vai para `console.log`, para a URL, para o
+   `sessionStorage` nem para mensagens de erro. Só aparece na tela do
+   psicólogo responsável.
+7. **Nenhum segredo no frontend.** O endereço da API vem de uma variável
+   (`VITE_API_URL`). Chave do Groq, segredo do Google e qualquer outra chave
+   ficam só no backend.
+8. **Datas** aparecem no fuso e no formato brasileiro (`dd/mm/aaaa`, 24 horas).
+   Dinheiro aparece como `R$ 1.234,56`, a partir do valor em texto que a API
+   devolve, sem converter para número de ponto flutuante.
+9. **Tipos:** os tipos TypeScript das respostas seguem os schemas da API, e o
+   nome dos campos é o mesmo do backend.
+
+---
+
+## 4. Telas
+
+| Tela | Quem acessa | Rotas do backend usadas |
+|---|---|---|
+| Login | todos | `auth/login` |
+| Agenda (calendário) | psicólogo, secretária, administrador (D-E6-5) | agendamentos, recorrentes, transições, sugestão de cobrança |
+| Pacientes (lista, cadastro, detalhe, responsáveis) | todos | pacientes, responsáveis |
+| Prontuário e sessões | só o psicólogo responsável | prontuários, sessões, adendos |
+| Financeiro (cobranças e pagamentos) | secretária e psicólogo (D-E8-2) | cobranças, pagamentos |
+| Minha configuração e horários | psicólogo | configuração, horários |
+| Integração com o Google | psicólogo | integrações |
+| Assistente | psicólogo (V11) | ia |
+| Usuários | acesso administrativo | usuários |
+| Auditoria | acesso administrativo | auditoria |
+
+O menu lateral mostra só as telas do perfil de quem entrou.
+
+---
+
+## 5. Etapas do frontend
+
+Cada etapa tem especificação própria, plano do agent antes do código, testes e
+commit, como no backend.
+
+| Etapa | Conteúdo |
+|---|---|
+| **F1** (concluída) | Base: projeto Vite com TypeScript, MUI com tema e português, roteamento, camada de acesso à API (token, erros, 401), login, layout com menu por perfil e tela inicial |
+| **F2** | Pacientes e responsáveis |
+| **F3** | Agenda: calendário, criar, editar, recorrência e transições, inclusive a decisão de cobrança com a sugestão |
+| **F4** | Prontuário e sessões |
+| **F5** | Financeiro |
+| **F6** | Configuração, horários, integração com o Google, usuários e auditoria |
+| **F7** | Assistente de IA, com menção `@` e aprovação de sugestões |
+
+A ordem segue a dependência das telas e deixa a IA por último, porque ela usa a
+agenda pronta para aprovar sugestões.
+
+**Antes da F6:** o callback do Google hoje devolve um JSON. Como previsto na
+Etapa 10, ele passa a redirecionar para a tela de integração. É uma mudança
+pequena no backend, feita junto com a F6.
+
+---
+
+## 6. Ambiente
+
+- **Node.js**, versão LTS atual, instalado a partir do site oficial. Conferir
+  com `node --version` e `npm --version`.
+- O projeto fica na pasta `frontend/`, na raiz do repositório, ao lado de
+  `backend/`.
+- Em desenvolvimento, o frontend roda em `http://localhost:5173` e o backend em
+  `http://localhost:8000`. O `CORS_ORIGENS` do `.env` do backend precisa incluir
+  `http://localhost:5173`.
+- O `.env` do frontend tem só o `VITE_API_URL`, que não é segredo. Mesmo assim,
+  segue a regra do projeto: o `.env` não vai para o repositório, e existe um
+  `.env.example`.
+
+---
+
+## 7. Fora do frontend
+
+- Dados de demonstração (Etapa 12): podem ser feitos a qualquer momento, e
+  ajudam nos prints do artigo.
+- Publicação no servidor Linux (Etapa 13).
+
+---
+
+## 8. Identidade visual
+
+Aprovada pelo Erick em 05/10/2026.
+
+- **Nome:** MindCare.
+- **Slogan:** "Gestão Inteligente para Clínicas de Psicologia".
+- **Cores:** `#28958A` (principal) e `#101D2B` (texto escuro).
+- **Cor acessível:** `#207A71`, versão escura da principal, no fundo dos
+  botões e em todo texto branco sobre a cor. Motivo: o branco sobre `#28958A`
+  tem contraste de cerca de 3,6:1, abaixo dos 4,5:1 que a recomendação de
+  acessibilidade (WCAG AA) pede para texto de tamanho normal; sobre `#207A71`,
+  tem 5,1:1. O `#28958A` continua como cor da marca nos destaques e nos fundos
+  claros. Aprovada pelo Erick em 05/10/2026.
+- **Onde ficam:** nome, slogan, as três cores, o logo e o ícone ficam só em
+  `frontend/src/marca.ts`.
+- **Logo e ícone:** recortados do banner do TGI-1, em versões comprimidas
+  (`mindcare_logo.png` e `mindcare_icone.png`, em `frontend/src/assets/`). O
+  ícone também é o favicon. O slogan já está desenhado no logo, e por isso
+  aparece na tela só no texto alternativo da imagem, sem repetir a frase.
+- **Tela de login:** segue o protótipo do banner, em duas colunas. À esquerda,
+  o logo, o slogan, o texto de apresentação e quatro destaques com ícone
+  (agenda integrada, prontuário eletrônico, controle financeiro e assistente
+  IA). À direita, o formulário de login, com o aviso de proteção de dados pela
+  LGPD no rodapé. Em tela estreita, só o formulário, com o logo no topo.
+
+**Alterações em relação ao protótipo, aprovadas pelo Erick** (as duas foram
+revistas logo depois; ver "Revisão da tela de login", abaixo):
+
+1. **"Lembrar meu acesso" retirado**, porque contraria a F-4: o token fica no
+   `sessionStorage` e some ao fechar a aba.
+2. **"Esqueci minha senha" trocado pelo texto "Esqueceu a senha? Procure o
+   administrador da clínica."**, sem link, porque o backend não tem
+   recuperação de senha.
+
+**Revisão da tela de login, aprovada pelo Erick (05/10/2026, antes do commit da F1):**
+
+1. **"Lembrar meu e-mail"**, à esquerda, na mesma linha do link "Esqueci minha
+   senha", entre o campo de senha e o botão "Entrar", como no protótipo.
+   Guarda **só o e-mail**: marcada, depois de um login bem-sucedido, grava o
+   e-mail no `localStorage`, na chave `clinica.email`; desmarcada, apaga a
+   chave. Ao abrir o login com e-mail guardado, o campo vem preenchido e a
+   caixa, marcada. A senha e o token nunca vão para o `localStorage`, e o token
+   continua no `sessionStorage` (F-4).
+2. **A senha fica a cargo do gerenciador de senhas do navegador.** Os campos
+   usam `autocomplete="username"` e `autocomplete="current-password"`, para o
+   navegador oferecer salvar a senha.
+3. **"Esqueci minha senha" passa a ter recuperação por e-mail, na etapa RS**,
+   logo depois da F1. Até lá, o link leva à tela provisória `/esqueci-senha`,
+   com o texto "A recuperação de senha por e-mail está em preparação." e um
+   botão para voltar ao login. O texto "Esqueceu a senha? Procure o
+   administrador da clínica." foi retirado.
