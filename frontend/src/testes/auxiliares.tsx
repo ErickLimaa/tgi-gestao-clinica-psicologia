@@ -2,12 +2,13 @@
 // montado num roteador em memória.
 
 import type { ReactNode } from "react";
-import { render } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import { vi } from "vitest";
 
 import { App, Provedores } from "../App";
 import type { Usuario } from "../api/tipos";
+import { CHAVE_TOKEN } from "../auth/token";
 
 function usuario(dados: Partial<Usuario>): Usuario {
   return {
@@ -73,10 +74,50 @@ export function simularApi(rotas: Record<string, Resposta>) {
   return simulado;
 }
 
+/** Como simularApi, com um usuário já logado: token guardado e /api/usuarios/eu simulado. */
+export function simularApiLogado(usuario: Usuario, rotas: Record<string, Resposta>) {
+  sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
+  return simularApi({ "GET /api/usuarios/eu": respostaJson(200, usuario), ...rotas });
+}
+
+/** As chamadas feitas à API, como "MÉTODO /caminho?consulta", na ordem. */
+export function chamadas(simulado: ReturnType<typeof simularApi>): string[] {
+  return simulado.mock.calls.map(([endereco, init]) => {
+    const url = new URL(String(endereco));
+    return `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
+  });
+}
+
+/** Corpo JSON enviado na chamada que casa com "MÉTODO /caminho". */
+export function corpoEnviado(simulado: ReturnType<typeof simularApi>, chave: string): unknown {
+  const chamada = simulado.mock.calls.find(([endereco, init]) => {
+    return `${init?.method ?? "GET"} ${new URL(String(endereco)).pathname}` === chave;
+  });
+  if (!chamada) {
+    throw new Error(`A tela não chamou ${chave}.`);
+  }
+  return JSON.parse(String(chamada[1]?.body));
+}
+
 export function renderizarApp(rota = "/") {
   return render(
     <MemoryRouter initialEntries={[rota]}>
       <App />
+    </MemoryRouter>,
+  );
+}
+
+function Endereco() {
+  const local = useLocation();
+  return <output data-testid="endereco">{`${local.pathname}${local.search}${local.hash}`}</output>;
+}
+
+/** O app inteiro, com o endereço atual em data-testid="endereco", para conferir o que vai à barra. */
+export function renderizarAppComEndereco(rota: string) {
+  return render(
+    <MemoryRouter initialEntries={[rota]}>
+      <App />
+      <Endereco />
     </MemoryRouter>,
   );
 }
@@ -88,4 +129,29 @@ export function renderizarComRotas(rota: string, rotas: ReactNode) {
       <Provedores>{rotas}</Provedores>
     </MemoryRouter>,
   );
+}
+
+/** Campo pelo rótulo exato, com ou sem o asterisco de obrigatório. */
+export function campo(rotulo: string, onde: HTMLElement = document.body) {
+  const exato = new RegExp(`^${rotulo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( \\*)?$`);
+  return within(onde).getByLabelText(exato, { selector: "input" }) as HTMLInputElement;
+}
+
+export function digitar(rotulo: string, valor: string, onde?: HTMLElement) {
+  fireEvent.change(campo(rotulo, onde), { target: { value: valor } });
+}
+
+/** O campo de data do X Date Pickers recebe o texto pelo input oculto, achado pelo name. */
+export function digitarData(nome: string, valor: string) {
+  const entrada = document.querySelector(`input[name="${nome}"]`);
+  if (!entrada) {
+    throw new Error(`Campo de data ${nome} não encontrado.`);
+  }
+  fireEvent.change(entrada, { target: { value: valor } });
+}
+
+/** Escolhe uma opção num campo de seleção do MUI. */
+export function escolherOpcao(rotuloDoCampo: string, opcao: string, onde: HTMLElement = document.body) {
+  fireEvent.mouseDown(within(onde).getByRole("combobox", { name: new RegExp(`^${rotuloDoCampo}`) }));
+  fireEvent.click(screen.getByRole("option", { name: opcao }));
 }

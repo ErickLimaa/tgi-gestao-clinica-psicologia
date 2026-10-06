@@ -582,11 +582,14 @@ usar qualquer outra, peça aprovação antes, como no backend.
 
 **Estrutura** (`frontend/src/`): `api/` (a função `requisicao`, o `ErroApi` e os tipos
 das respostas), `auth/` (token, contexto do usuário logado, proteção de rotas e
-login), `layout/` (barra, menu e a lista de telas em `telas.tsx`), `utilitarios/`
-(datas e dinheiro) e `telas/<nome>/`, uma pasta por tela. Os testes ficam ao lado do
+login), `layout/` (barra, menu e a lista de telas em `telas.tsx`), `componentes/`
+(componentes visuais genéricos, usados por mais de uma tela, como o
+`DialogoConfirmacao`; DF2-7), `utilitarios/` (datas, dinheiro, CPF e o atraso da
+busca) e `telas/<nome>/`, uma pasta por tela. Os testes ficam ao lado do
 arquivo testado (`*.test.ts` / `*.test.tsx`). Toda tela nova entra na lista `TELAS`
 de `layout/telas.tsx`, com os perfis e o `administrativo`: o menu e a proteção da
-rota leem dela.
+rota leem dela. Rota interna de uma tela, como `/pacientes/:id`, entra com
+`menu: false`: fica protegida, mas fora do menu (DF2-6).
 
 **Usuário logado:** vem do `usuario` da resposta do login e, no F5, de
 `GET /api/usuarios/eu`. Fica só no estado do React. O token nunca é decodificado no

@@ -1,6 +1,7 @@
 // Datas e horários sempre no fuso da clínica e no formato brasileiro (regra 8).
 
 import dayjs from "dayjs";
+import type { Dayjs } from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import "dayjs/locale/pt-br";
@@ -45,4 +46,35 @@ export function formatarDataHora(valor: string): string {
 /** "2026-10-06T02:30:00Z" vira "23:30". */
 export function formatarHora(valor: string): string {
   return noFusoDaClinica(valor).format("HH:mm");
+}
+
+/** Data de hoje no fuso da clínica, como "2026-10-06". Igual ao hoje() do backend. */
+export function hojeNaClinica(): string {
+  return dayjs().tz(FUSO_CLINICA).format("YYYY-MM-DD");
+}
+
+function partesDaData(valor: string): [number, number, number] {
+  const pura = DATA_PURA.exec(valor);
+  if (!pura) {
+    throw new Error(`Data em formato inesperado: ${valor}`);
+  }
+  return [Number(pura[1]), Number(pura[2]), Number(pura[3])];
+}
+
+/** Anos completos na data de referência. As duas são datas puras, sem fuso. */
+export function idadeEm(nascimento: string, referencia: string): number {
+  const [anoN, mesN, diaN] = partesDaData(nascimento);
+  const [anoR, mesR, diaR] = partesDaData(referencia);
+  const fezAniversario = mesR > mesN || (mesR === mesN && diaR >= diaN);
+  return anoR - anoN - (fezAniversario ? 0 : 1);
+}
+
+/** Idade hoje, no fuso da clínica. */
+export function idadeHoje(nascimento: string): number {
+  return idadeEm(nascimento, hojeNaClinica());
+}
+
+/** Data escolhida no seletor para a API, como "2010-05-03". */
+export function dataParaApi(data: Dayjs): string {
+  return data.format("YYYY-MM-DD");
 }

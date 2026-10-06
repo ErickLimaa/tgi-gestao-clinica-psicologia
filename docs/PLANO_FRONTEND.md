@@ -135,7 +135,7 @@ commit, como no backend.
 |---|---|
 | **F1** (concluída) | Base: projeto Vite com TypeScript, MUI com tema e português, roteamento, camada de acesso à API (token, erros, 401), login, layout com menu por perfil e tela inicial |
 | **RS** (concluída) | Recuperação de senha por e-mail, no backend e no frontend: telas `/esqueci-senha` e `/redefinir-senha` (`docs/ETAPA_RECUPERACAO_SENHA.md`) |
-| **F2** | Pacientes e responsáveis |
+| **F2** (concluída) | Pacientes e responsáveis: lista com busca, cadastro, detalhe, edição, desativar e reativar, e responsáveis legais (`docs/ETAPA_F2.md`; decisões na seção 9) |
 | **F3** | Agenda: calendário, criar, editar, recorrência e transições, inclusive a decisão de cobrança com a sugestão |
 | **F4** | Prontuário e sessões |
 | **F5** | Financeiro |
@@ -227,3 +227,78 @@ revistas logo depois; ver "Revisão da tela de login", abaixo):
    administrador da clínica." foi retirado.
    *Concluída na etapa RS: a tela provisória deu lugar ao pedido do link, e o
    link do e-mail abre `/redefinir-senha`, com o token no fragmento (`#token=`).*
+
+---
+
+## 9. Decisões da Etapa F2 (pacientes e responsáveis)
+
+Aprovadas pelo Erick em 06/10/2026. Especificação em `docs/ETAPA_F2.md`. Nenhuma
+biblioteca nova e nenhuma mudança no backend.
+
+- **DF2-1. Cadastro e edição em página própria**, e não em diálogo:
+  `/pacientes/novo` e `/pacientes/:id/editar`, com o mesmo componente
+  (`TelaFormularioPaciente`). O formulário é longo e, para menor de idade,
+  inclui os responsáveis. Uma página tem endereço, funciona no F5 e cabe melhor
+  em tela estreita. Na edição, os responsáveis ficam no detalhe, que tem rotas
+  próprias.
+- **DF2-2. Busca sem botão, com atraso de digitação.** A lista consulta a API
+  400 ms depois que a pessoa para de digitar (`useValorComAtraso`, em
+  `src/utilitarios/atraso.ts`, com `setTimeout`) e cancela a consulta anterior
+  com `AbortController`. A busca e o filtro ficam só no estado da tela, nunca
+  no endereço do navegador, porque nome e CPF são dados pessoais.
+- **DF2-3. A lista não mostra CPF.** Mostra nome, data de nascimento com
+  idade, telefone e situação. O CPF aparece só no detalhe, formatado. A busca
+  por CPF continua funcionando. É a minimização da LGPD: a lista fica aberta
+  na recepção.
+- **DF2-4. Nome social em primeiro plano.** Com `nome_social`, a lista e o
+  cabeçalho do detalhe mostram o nome social em destaque e o nome completo
+  menor, logo abaixo (`NomePaciente`).
+- **DF2-5. O 409 é diferenciado no frontend.** O backend devolve o mesmo
+  `Conflito`, só com `detalhe`, para o controle otimista e para o CPF
+  repetido. No 409 da edição, a tela relê o registro e compara o
+  `atualizado_em`: se mudou, é o controle otimista, e a tela recarrega os
+  dados com "Outra pessoa alterou este cadastro. Os dados foram
+  recarregados."; se não mudou, é outro conflito, e a tela mostra só o
+  `detalhe`, mantendo o que a pessoa digitou. O diálogo do responsável faz o
+  mesmo, relendo o paciente, com "Outra pessoa alterou este responsável. Os
+  dados foram recarregados.". Não depende do texto da mensagem.
+- **DF2-6. Rotas internas fora do menu.** O tipo `Tela`, em
+  `src/layout/telas.tsx`, tem o campo opcional `menu: false`. A rota continua
+  protegida pela `RotaProtegida`, mas não aparece no menu. "Pacientes" fica
+  destacado no menu também nas rotas internas.
+- **DF2-7. Pasta `src/componentes/`** para componentes visuais genéricos,
+  usados por mais de uma tela. Começa com o `DialogoConfirmacao`.
+- **DF2-8. Ponto no valor só como separador de milhar bem formado**
+  (`1.234,56`). Nos demais casos, como `150.50`, a tela recusa com "Use
+  vírgula para separar os centavos.", em vez de adivinhar.
+
+**Componentes e utilitários compartilhados criados na F2:**
+
+| Onde | O quê |
+|---|---|
+| `src/componentes/DialogoConfirmacao.tsx` | Diálogo de confirmação, com o erro do backend dentro dele |
+| `src/api/errosDeCampo.ts` | `errosPorCampo(erro, prefixo?)`: distribui os `erros` do 422 pelos campos; com o prefixo `responsaveis.0.`, os de um item da lista |
+| `src/utilitarios/cpf.ts` | Máscara na digitação, só dígitos para a API e formatação na exibição |
+| `src/utilitarios/dinheiro.ts` | `valorParaApi` (`"1.234,56"` vira `"1234.56"`, só com texto, até `99.999.999,99`) e `valorParaCampo` |
+| `src/utilitarios/datas.ts` | `hojeNaClinica`, `idadeEm`, `idadeHoje` e `dataParaApi` |
+| `src/utilitarios/atraso.ts` | `useValorComAtraso`, para as buscas |
+
+**Outros pontos da implementação:**
+
+- A edição envia todos os campos, com `null` nos opcionais vazios, e não só os
+  que mudaram.
+- A mensagem de sucesso ("Paciente cadastrado.", "Cadastro atualizado.") vai
+  para o detalhe no `state` da navegação, que não entra no endereço, e sai do
+  histórico logo depois de lida.
+- O erro de campo dentro da lista de responsáveis chega como
+  `responsaveis.0.nome`, porque o tratador do backend junta o caminho com
+  ponto.
+- Nos testes, o `findBy` do Testing Library espera até 5 s
+  (`src/testes/preparacao.ts`), porque a primeira renderização de uma tela com
+  tabela e seletor de data passa de 1 s com a suíte inteira em paralelo.
+
+**Limitação registrada para a Etapa 13:** a busca vai para a API como
+parâmetro de consulta, e o log de acesso do servidor grava o endereço
+completo, com o nome ou o CPF buscado. Em desenvolvimento, o log fica só na
+máquina. Na publicação, desligar o log de acesso ou não gravar o parâmetro de
+busca.

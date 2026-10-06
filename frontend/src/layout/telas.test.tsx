@@ -19,6 +19,7 @@ const LISTA: Tela[] = [
   tela("financeiro", { perfis: ["psicologo", "secretaria"] }),
   tela("assistente", { perfis: ["psicologo"] }),
   tela("auditoria", { administrativo: true }),
+  tela("interna", { menu: false }),
 ];
 
 const rotulos = (telas: Tela[]) => telas.map((t) => t.rotulo);
@@ -46,9 +47,13 @@ describe("itensDoMenu", () => {
     expect(rotulos(itensDoMenu(ADMIN, LISTA))).toEqual(["inicio", "auditoria"]);
   });
 
-  it("na F1, todos veem só a tela inicial", () => {
+  it("rota interna com menu: false não aparece no menu", () => {
+    expect(rotulos(itensDoMenu(ADMIN, LISTA))).not.toContain("interna");
+  });
+
+  it("na F2, todos veem o início e os pacientes, sem as rotas internas", () => {
     for (const usuario of [ADMIN, PSICOLOGA, SECRETARIA]) {
-      expect(rotulos(itensDoMenu(usuario, TELAS))).toEqual(["Início"]);
+      expect(rotulos(itensDoMenu(usuario, TELAS))).toEqual(["Início", "Pacientes"]);
     }
   });
 });

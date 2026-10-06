@@ -87,8 +87,8 @@ Confere os tipos do TypeScript e gera a versão de produção em `dist/`.
    - A barra superior mostra o ícone e o nome MindCare, o seu nome e o botão
      "Sair".
    - A tela inicial diz "Você entrou como Administrador, com acesso administrativo.".
-   - O menu lateral mostra só "Início". Na F1, essa é a única tela. As
-     próximas etapas acrescentam as telas de cada perfil, e o menu passa a
+   - O menu lateral mostra "Início" e "Pacientes", que todos os perfis veem.
+     As próximas etapas acrescentam as telas de cada perfil, e o menu passa a
      variar.
 6. Aperte F5: você continua logado na mesma tela.
 7. Estreite a janela: o menu lateral some, e o botão de menu, à esquerda da
@@ -108,3 +108,61 @@ Confere os tipos do TypeScript e gera a versão de produção em `dist/`.
     `clinica.token`. O Local Storage fica vazio com a caixa desmarcada e tem só
     a chave `clinica.email`, com o e-mail, quando ela está marcada. A senha não
     aparece em nenhum dos dois.
+
+## Teste manual da F2 (pacientes e responsáveis)
+
+Com o backend e o frontend no ar, como acima. Os dados abaixo são exemplos;
+use nomes e CPFs inventados.
+
+1. Entre como secretária e clique em "Pacientes" no menu. A lista abre com o
+   filtro "Ativos".
+2. **Adulto.** Clique em "Novo paciente". Clique em "Salvar" sem preencher:
+   nome completo, data de nascimento e telefone ficam destacados, e nada é
+   enviado. Preencha esses três campos com uma data de nascimento de adulto,
+   digite um CPF (os pontos e o traço aparecem sozinhos) e o valor `150,50`.
+   Salve: o detalhe abre com "Paciente cadastrado.", o CPF formatado e
+   "R$ 150,50".
+   - Tente o valor `150.50`: aparece "Use vírgula para separar os centavos.".
+3. **Menor sem responsável.** Em "Novo paciente", informe uma data de
+   nascimento de menos de 18 anos: aparece "Paciente menor de idade: informe
+   ao menos um responsável legal.". Salve sem responsável: o aviso fica em
+   vermelho, e nada é enviado.
+4. **Menor com responsável.** No mesmo formulário, clique em "Acrescentar
+   responsável", preencha nome, telefone e vínculo e salve. O detalhe mostra o
+   responsável na tabela.
+5. **Busca.** Na lista, digite o início do nome, sem apertar Enter: a lista
+   atualiza sozinha logo depois de você parar de digitar. Depois, digite o
+   início do CPF, com ou sem pontos: o paciente aparece, mas a tabela não
+   mostra o CPF. A barra de endereço continua em `/pacientes`, sem o texto
+   buscado.
+6. **Nome social.** Edite um paciente e preencha o nome social: na lista e no
+   cabeçalho do detalhe, o nome social aparece em destaque, com o nome
+   completo menor, abaixo.
+7. **Editar.** No detalhe, clique em "Editar", troque o telefone e salve:
+   aparece "Cadastro atualizado.".
+   - Controle otimista: abra a edição do mesmo paciente em duas abas, salve
+     numa delas e depois salve na outra. Na segunda aparece "Outra pessoa
+     alterou este cadastro. Os dados foram recarregados.", com os dados da
+     primeira.
+   - CPF repetido: na edição, use o CPF de outro paciente e salve. Aparece só
+     "Este CPF já está cadastrado.", e o que você digitou continua no
+     formulário.
+8. **Responsáveis.** No detalhe do menor, acrescente um segundo responsável,
+   edite-o e exclua-o (a exclusão pede confirmação). Depois, tente excluir o
+   único responsável que sobrou: o diálogo mostra "Este é o único responsável
+   legal de um paciente menor de 18 anos. Cadastre outro responsável antes de
+   excluir este.".
+9. **Desativar e reativar.** No detalhe do adulto, clique em "Desativar" e
+   confirme: a situação vira "Inativo", e o paciente sai da lista de ativos e
+   aparece em "Inativos". Clique em "Reativar": volta a "Ativo". Um paciente
+   com agendamento futuro em aberto não é desativado, e o diálogo mostra a
+   mensagem do backend com a quantidade (dá para testar quando a agenda da F3
+   estiver pronta, ou criando o agendamento pela documentação da API, em
+   `http://127.0.0.1:8000/docs`).
+10. **Psicólogo.** Saia e entre como psicólogo: ele vê os mesmos pacientes, e
+    "Pacientes" também aparece no menu.
+11. **Navegador.** Nas ferramentas do navegador (F12, Application), confira
+    que o Session Storage tem só `clinica.token` e o Local Storage, no máximo,
+    `clinica.email`. Na aba Console, nenhum dado de paciente aparece. Na barra
+    de endereço, só aparecem `/pacientes`, `/pacientes/novo` e o código do
+    paciente (o UUID), nunca nome nem CPF.
