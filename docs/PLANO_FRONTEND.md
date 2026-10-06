@@ -134,6 +134,7 @@ commit, como no backend.
 | Etapa | Conteúdo |
 |---|---|
 | **F1** (concluída) | Base: projeto Vite com TypeScript, MUI com tema e português, roteamento, camada de acesso à API (token, erros, 401), login, layout com menu por perfil e tela inicial |
+| **RS** (concluída) | Recuperação de senha por e-mail, no backend e no frontend: telas `/esqueci-senha` e `/redefinir-senha` (`docs/ETAPA_RECUPERACAO_SENHA.md`) |
 | **F2** | Pacientes e responsáveis |
 | **F3** | Agenda: calendário, criar, editar, recorrência e transições, inclusive a decisão de cobrança com a sugestão |
 | **F4** | Prontuário e sessões |
@@ -224,3 +225,5 @@ revistas logo depois; ver "Revisão da tela de login", abaixo):
    com o texto "A recuperação de senha por e-mail está em preparação." e um
    botão para voltar ao login. O texto "Esqueceu a senha? Procure o
    administrador da clínica." foi retirado.
+   *Concluída na etapa RS: a tela provisória deu lugar ao pedido do link, e o
+   link do e-mail abre `/redefinir-senha`, com o token no fragmento (`#token=`).*

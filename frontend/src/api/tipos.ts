@@ -23,6 +23,11 @@ export interface LoginResposta {
   usuario: Usuario;
 }
 
+/** MensagemResposta, de app/modulos/auth/schemas.py. */
+export interface MensagemResposta {
+  mensagem: string;
+}
+
 /** Um item da lista "erros" do 422 (regra 11 do backend). */
 export interface ErroDeCampo {
   campo: string;

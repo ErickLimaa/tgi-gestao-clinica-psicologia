@@ -42,7 +42,10 @@ type Metodo = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface OpcoesRequisicao {
   corpo?: unknown;
-  /** Na requisição de login, o 401 é só "e-mail ou senha inválidos". */
+  /**
+   * Requisição pública (login e recuperação de senha): vai sem o token, e o 401
+   * é só "e-mail ou senha inválidos", não sessão expirada.
+   */
   ehLogin?: boolean;
   sinal?: AbortSignal;
 }

@@ -16,10 +16,16 @@ desenho, com a finalidade ``sugestao_ia`` e validade de 1 hora. Ela leva a
 proposta original, o id da interação e o do usuário, sempre ids e nunca nome
 de paciente. Nada da proposta fica no banco: na aprovação, o backend compara
 o que veio no token com o que o psicólogo enviou.
+
+O link de redefinição de senha (etapa RS) usa a finalidade ``redefinir_senha``
+e vale 30 minutos. Para ser de uso único sem tabela nova, ele leva a
+impressão do ``senha_hash`` atual: quando a senha muda, a impressão deixa de
+bater, e o mesmo link passa a ser recusado.
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -46,6 +52,15 @@ MENSAGEM_PROPOSTA_INVALIDA = "A sugestão não é válida. Peça uma nova sugest
 MENSAGEM_PROPOSTA_VENCIDA = (
     "Esta sugestão venceu. Peça uma nova sugestão ao assistente ou descarte esta."
 )
+
+FINALIDADE_REDEFINIR_SENHA = "redefinir_senha"
+MINUTOS_REDEFINICAO = 30
+
+MENSAGEM_REDEFINICAO_INVALIDA = "O link de redefinição é inválido ou expirou. Peça um novo."
+
+# Caracteres hexadecimais do SHA-256 guardados no token: 64 bits bastam para
+# saber se o hash mudou.
+TAMANHO_IMPRESSAO = 16
 
 
 def criar_token(
@@ -175,3 +190,60 @@ def ler_proposta(token: str, *, segredo: str | None = None) -> dict:
         }
     except (KeyError, ValueError, TypeError, AttributeError) as erro:
         raise RegraViolada(MENSAGEM_PROPOSTA_INVALIDA) from erro
+
+
+def impressao_do_hash(senha_hash: str) -> str:
+    """Impressão curta do senha_hash, levada no link de redefinição.
+
+    O Argon2id sorteia um sal novo a cada hash, então qualquer troca de senha
+    muda a impressão, mesmo que a senha nova seja igual à antiga. Ela não ajuda
+    a descobrir a senha: sem o hash completo, que tem o sal, não há o que testar.
+    """
+    return hashlib.sha256(senha_hash.encode("utf-8")).hexdigest()[:TAMANHO_IMPRESSAO]
+
+
+def criar_token_redefinicao(
+    usuario_id: str,
+    senha_hash: str,
+    *,
+    segredo: str | None = None,
+    agora: datetime | None = None,
+) -> str:
+    """Token do link de redefinição de senha, válido por 30 minutos."""
+    agora = agora or datetime.now(timezone.utc)
+    conteudo = {
+        "sub": str(usuario_id),
+        "iat": agora,
+        "exp": agora + timedelta(minutes=MINUTOS_REDEFINICAO),
+        "finalidade": FINALIDADE_REDEFINIR_SENHA,
+        "impressao": impressao_do_hash(senha_hash),
+    }
+    return jwt.encode(conteudo, segredo or config.jwt_segredo, algorithm=ALGORITMO)
+
+
+def ler_token_redefinicao(token: str, *, segredo: str | None = None) -> tuple[str, str]:
+    """Valida o token de redefinição e devolve (usuario_id, impressao).
+
+    Vencido, adulterado, de outra finalidade (inclusive um token de login) ou
+    sem os campos esperados: RegraViolada (422), sempre com a mesma mensagem.
+    A impressão é conferida pelo serviço, contra o hash lido no banco.
+    """
+    try:
+        conteudo = jwt.decode(
+            token,
+            segredo or config.jwt_segredo,
+            algorithms=[ALGORITMO],
+            options={"require": ["sub", "iat", "exp", "finalidade", "impressao"]},
+        )
+        if conteudo["finalidade"] != FINALIDADE_REDEFINIR_SENHA:
+            raise ValueError("finalidade diferente")
+        impressao = conteudo["impressao"]
+        if (
+            not isinstance(impressao, str)
+            or len(impressao) != TAMANHO_IMPRESSAO
+            or any(c not in "0123456789abcdef" for c in impressao)
+        ):
+            raise ValueError("impressão inválida")
+        return str(uuid.UUID(conteudo["sub"])), conteudo["impressao"]
+    except (jwt.PyJWTError, ValueError, TypeError) as erro:
+        raise RegraViolada(MENSAGEM_REDEFINICAO_INVALIDA) from erro

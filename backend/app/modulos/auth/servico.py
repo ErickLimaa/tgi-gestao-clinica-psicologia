@@ -1,22 +1,50 @@
-"""Login.
+"""Login e recuperação de senha por e-mail.
 
 E-mail inexistente, senha errada e usuário inativo recebem a mesma resposta,
 para não confirmar quem tem conta no sistema. O sucesso grava ``login`` e a
 falha grava ``login_falho`` na auditoria.
+
+O pedido de recuperação segue a mesma ideia: a resposta é idêntica para
+e-mail cadastrado, não cadastrado e de usuário inativo, e o envio acontece
+depois da resposta. A redefinição grava ``editar`` / ``usuario``, com o
+próprio usuário como autor.
 """
 
 from __future__ import annotations
 
+import hmac
+import uuid
+
+from app import config as modulo_config
 from app.base.repositorio import Linha
 from app.base.servico import ServicoBase
-from app.erros import NaoAutenticado
+from app.erros import Conflito, NaoAutenticado, RegraViolada, ServicoIndisponivel
 from app.modulos.usuarios.repositorio import COLUNAS, RepositorioUsuario
 from app.seguranca import senha
-from app.seguranca.token import criar_token
+from app.seguranca.token import (
+    MENSAGEM_REDEFINICAO_INVALIDA,
+    criar_token,
+    criar_token_redefinicao,
+    impressao_do_hash,
+    ler_token_redefinicao,
+)
 
 ENTIDADE = "usuario"
 
 MENSAGEM_LOGIN_INVALIDO = "E-mail ou senha inválidos."
+
+MENSAGEM_PEDIDO_RECEBIDO = (
+    "Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha."
+)
+MENSAGEM_EMAIL_NAO_CONFIGURADO = "O envio de e-mail não está configurado neste servidor."
+MENSAGEM_EDICAO_SIMULTANEA = (
+    "A senha foi alterada por outra operação ao mesmo tempo. Peça um novo link."
+)
+
+# Usados quando o e-mail do pedido não tem usuário ativo: o token é assinado
+# do mesmo jeito, para o caminho da requisição ser igual, e nunca é enviado.
+_ID_FICTICIO = str(uuid.UUID(int=0))
+_HASH_FICTICIO = "hash-ficticio-para-igualar-o-caminho"
 
 _CAMPOS_PUBLICOS = tuple(campo.strip() for campo in COLUNAS.split(","))
 
@@ -60,6 +88,55 @@ class ServicoAutenticacao(ServicoBase):
             "expira_em": expira_em,
             "usuario": _sem_hash(registro),
         }
+
+    def pedir_redefinicao(self, email: str) -> tuple[str | None, str]:
+        """Prepara o link de redefinição. Devolve (destinatario, token).
+
+        Segurança: o caminho é o mesmo exista ou não o e-mail. A mesma consulta,
+        um token assinado nos dois casos (com id e hash fictícios quando não há
+        usuário ativo) e, no router, uma tarefa agendada nos dois casos. O que
+        muda é só o destinatário, None quando não há a quem enviar, e a tarefa
+        roda depois da resposta. Assim nem a resposta nem o tempo dela revelam
+        quem tem conta no sistema.
+
+        Não grava auditoria: o pedido não altera nada.
+        """
+        if not modulo_config.config.email_configurado:
+            raise ServicoIndisponivel(MENSAGEM_EMAIL_NAO_CONFIGURADO)
+
+        registro = self.repositorio.buscar_com_hash_por_email(email)
+        if registro is not None and registro["ativo"]:
+            usuario_id, senha_hash, destinatario = (
+                str(registro["id"]), registro["senha_hash"], registro["email"]
+            )
+        else:
+            usuario_id, senha_hash, destinatario = _ID_FICTICIO, _HASH_FICTICIO, None
+
+        return destinatario, criar_token_redefinicao(usuario_id, senha_hash)
+
+    def redefinir_senha(self, token: str, senha_nova: str) -> None:
+        """Troca a senha pelo link do e-mail.
+
+        A linha do usuário é lida com FOR UPDATE antes de conferir a impressão.
+        Dois usos simultâneos do mesmo link: o segundo espera o primeiro
+        terminar, lê o hash novo, a impressão não bate e ele é recusado.
+        """
+        usuario_id, impressao = ler_token_redefinicao(token)
+
+        registro = self.repositorio.buscar_com_hash_para_atualizar(usuario_id)
+        if (
+            registro is None
+            or not registro["ativo"]
+            or not hmac.compare_digest(impressao, impressao_do_hash(registro["senha_hash"]))
+        ):
+            raise RegraViolada(MENSAGEM_REDEFINICAO_INVALIDA)
+
+        alterado = self.repositorio.alterar_senha(
+            usuario_id, registro["atualizado_em"], senha.gerar_hash(senha_nova)
+        )
+        if alterado is None:
+            raise Conflito(MENSAGEM_EDICAO_SIMULTANEA)
+        self.registrar_auditoria("editar", ENTIDADE, usuario_id, usuario_id=usuario_id)
 
     def _recusar(self, *, usuario_id: str | None) -> None:
         """Grava o login_falho e recusa.

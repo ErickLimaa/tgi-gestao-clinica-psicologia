@@ -178,6 +178,8 @@ export function TelaLogin() {
 
   // A mensagem de sessão expirada some quando a pessoa tenta entrar de novo.
   const aviso = !erro && !faltando ? avisoDaSessao : null;
+  // O mesmo vale para a mensagem de sucesso de outra tela, como a da senha redefinida.
+  const mensagem = !erro && !faltando && !aviso ? estado.mensagem : undefined;
 
   return (
     <Box sx={{ minHeight: "100vh", display: "flex", bgcolor: "background.paper" }}>
@@ -205,6 +207,7 @@ export function TelaLogin() {
           <Box component="form" onSubmit={enviar} noValidate>
             <Stack spacing={2.5}>
               {aviso && <Alert severity="warning">{aviso}</Alert>}
+              {mensagem && <Alert severity="success">{mensagem}</Alert>}
               {faltando && <Alert severity="error">Informe o e-mail e a senha.</Alert>}
               {erro && <Alert severity="error">{erro.detalhe}</Alert>}
               <TextField

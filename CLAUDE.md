@@ -49,7 +49,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   só **escreve** na própria tabela.
 - **Versão** (`VERSAO` em `app/main.py`): conta entregas, não o número da etapa. A
   Etapa 10 foi a `0.10.0`, a Etapa 7, entregue depois dela, a `0.11.0`, a Etapa 9,
-  a `0.12.0`, a Etapa 8, a `0.13.0`, e a Etapa 11, a `0.14.0`.
+  a `0.12.0`, a Etapa 8, a `0.13.0`, a Etapa 11, a `0.14.0`, e a etapa RS
+  (recuperação de senha), a `0.15.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -432,6 +433,65 @@ explicando o problema que resolve e o impacto na complexidade.
 - **Pontos em aberto, para decisão do Erick:** funções novas, uso pela secretária,
   qualquer gravação de texto da conversa e limite de perguntas por usuário.
 
+### Decisões da etapa RS (recuperação de senha por e-mail)
+
+Especificação em `docs/ETAPA_RECUPERACAO_SENHA.md`. Vale para os usuários do sistema;
+paciente não tem login.
+
+- **RS-1.** Recuperação por e-mail, e não só pelo administrador. **RS-2.** Os e-mails
+  saem de uma conta Gmail criada só para o sistema, com senha de app, por SMTP com SSL
+  (porta 465), com `smtplib` e `email`, da biblioteca padrão. Configuração nova:
+  `SMTP_SERVIDOR`, `SMTP_PORTA`, `SMTP_USUARIO`, `SMTP_SENHA`, `EMAIL_REMETENTE_NOME` e
+  `FRONTEND_URL`. Sem usuário e senha, o pedido responde 503; a redefinição não depende
+  do SMTP.
+- **Rotas:** `POST /api/auth/esqueci-senha` (`email`; 202 com `{"mensagem": "..."}`) e
+  `POST /api/auth/redefinir-senha` (`token` e `senha_nova`, o mesmo nome do resto do
+  projeto; 204). O e-mail do pedido é normalizado como no login, em minúsculas e sem
+  espaços nas pontas, sem checagem de formato.
+- **Token:** JWT com o `JWT_SEGREDO`, finalidade `redefinir_senha`, 30 minutos, com o id
+  do usuário e a impressão do `senha_hash` (16 caracteres hexadecimais do SHA-256),
+  em `app/seguranca/token.py`. **Uso único sem tabela nova:** a redefinição lê o usuário
+  com `FOR UPDATE` e confere a impressão contra o hash atual. Como o Argon2id sorteia um
+  sal a cada hash, qualquer troca de senha (por este link, pela troca da própria senha,
+  pelo administrador ou pelo rehash do login) invalida os links pendentes. Dois usos
+  simultâneos: o segundo espera o bloqueio, lê o hash novo e é recusado. O `ler_token`
+  recusa o token de redefinição, e o `ler_token_redefinicao` recusa login, state do
+  Google e proposta da IA. Toda falha (assinatura, finalidade, validade, impressão,
+  usuário inexistente ou inativo) é 422 com "O link de redefinição é inválido ou
+  expirou. Peça um novo.", inclusive o token vencido.
+- **Resposta igual para e-mail cadastrado e não cadastrado, também no tempo:** o 503 é
+  conferido antes do banco (depende só do servidor). Depois, o caminho é o mesmo nos três
+  casos (ativo, inativo e inexistente): a mesma consulta, um token assinado sempre (com
+  id e hash fictícios quando não há a quem enviar) e uma tarefa agendada sempre no
+  `BackgroundTasks`, que roda depois da resposta e, sem destinatário, não faz nada. O
+  envio não usa a conexão do banco, então nenhuma transação fica aberta durante ele
+  (regra 5).
+- **Falha no envio:** a tarefa captura qualquer erro e registra só o tipo
+  (`Falha ao enviar o e-mail de redefinição de senha (SMTPAuthenticationError).`), nunca
+  o endereço, o token ou a senha de app. O pedido não grava auditoria; a redefinição
+  grava `editar` / `usuario`, com o próprio usuário como autor, na mesma transação.
+- **O e-mail:** texto simples, assunto "MindCare: redefinição de senha", só com o link.
+  Montado em `app/modulos/auth/email.py`, que concentra tudo o que sai por e-mail. O
+  enviador é a dependência `obter_enviador_email`; nos testes, é o `EnviadorFalso`, e o
+  `conftest.py` bloqueia qualquer conexão SMTP real.
+- **Token no fragmento (`#token=`), e não na query (`?token=`):** o navegador nunca envia
+  o fragmento ao servidor, então o token não chega ao servidor do frontend nem aos logs
+  de acesso dele. A tela `/redefinir-senha` lê o token uma vez, guarda só na memória e
+  tira o fragmento da barra de endereço com `navigate(..., { replace: true })`, sem
+  recarregar a página.
+- **Limitação conhecida (histórico do navegador):** o histórico global do navegador
+  (como o `chrome://history`) registra a URL visitada, com o fragmento, antes de qualquer
+  código da página rodar. Tirar o token da barra impede que ele apareça na tela e no
+  botão "voltar", mas não o apaga desse histórico. O uso único e os 30 minutos limitam o
+  risco.
+- **Limitação conhecida (sessão aberta):** redefinir a senha não derruba sessões já
+  abertas. Um token de login emitido antes continua valendo até vencer, em no máximo 60
+  minutos, como na limitação do "sair".
+- **Limitação conhecida (limite de pedidos):** não há limite de pedidos por e-mail ou por
+  origem. Cada link só serve uma vez e vence em 30 minutos.
+- **Pontos em aberto, para decisão do Erick:** limite de pedidos, e-mail em HTML com o
+  logo e qualquer biblioteca de envio de e-mail.
+
 ## Etapas
 
 A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
@@ -506,8 +566,10 @@ da marca, nos destaques e fundos claros), `#207A71` (versão acessível, com 5,1
 contraste com o branco: fundo dos botões e todo texto branco sobre a cor, e a
 `primary` do tema) e `#101D2B` (texto escuro). Logo e ícone em `src/assets/`, com o
 ícone também como favicon. Nome, slogan, cores e imagens ficam só em `src/marca.ts`; o tema, a barra e
-o login leem dali. "Esqueci minha senha" leva à tela provisória `/esqueci-senha`, até a
-recuperação de senha por e-mail, na etapa RS, logo depois da F1.
+o login leem dali. "Esqueci minha senha" leva a `/esqueci-senha`, que pede o link por
+e-mail, e o link leva a `/redefinir-senha` (etapa RS, ver "Decisões da etapa RS"). As
+duas telas são públicas, e o campo e as regras de senha ficam em `src/auth/CampoSenha.tsx`
+e `src/auth/RegrasSenha.tsx`, para a tela de usuários reaproveitar.
 
 **Bibliotecas aprovadas:** react, react-dom, typescript, react-router, @mui/material,
 @emotion/react, @emotion/styled, @mui/icons-material, @mui/x-date-pickers, dayjs,
@@ -584,6 +646,7 @@ npm run build      # confere os tipos e gera dist/
 |---|---|
 | `docs/PLANO_BACKEND.md` | Decisões aprovadas, divergências, bibliotecas e plano das etapas |
 | `docs/PLANO_FRONTEND.md` | Decisões, bibliotecas, regras e etapas do frontend |
+| `docs/ETAPA_RECUPERACAO_SENHA.md` | Especificação da etapa RS, recuperação de senha por e-mail |
 | `docs/ANALISE_BACKEND.md` | Análise do modelo: tabelas, relacionamentos e regras por área |
 | `backend/sql/001_criacao_banco.sql` | O modelo do banco |
 | `backend/sql/testes_banco.sql` | 59 testes das regras do banco, usados no artigo |

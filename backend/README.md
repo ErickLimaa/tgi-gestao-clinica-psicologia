@@ -85,6 +85,11 @@ Authorization: Bearer <token>
 Na documentação em `/docs`, use o botão **Authorize** e cole o token. Não existe
 renovação: quando o token vence, é preciso entrar de novo.
 
+**Esqueci minha senha:** `POST /api/auth/esqueci-senha`, com `email`, responde sempre 202
+com a mesma mensagem, exista ou não o e-mail, e envia por e-mail um link que vale 30
+minutos e uma única vez. `POST /api/auth/redefinir-senha`, com `token` e `senha_nova`,
+troca a senha e responde 204. Sem `SMTP_USUARIO` e `SMTP_SENHA`, o pedido responde 503.
+
 ## Testar
 
 ```bash
@@ -113,6 +118,12 @@ valor padrão. O arquivo `.env.example` lista todas.
 | `IA_URL_BASE` | `https://api.groq.com/openai/v1` | Endpoint compatível com OpenAI do assistente de IA |
 | `IA_CHAVE_API` | vazio | Chave da API do Groq. Nunca vai para o repositório. Sem ela, as rotas do assistente respondem 503 e o resto funciona |
 | `IA_MODELO` | `openai/gpt-oss-120b` | Modelo usado pelo assistente |
+| `SMTP_SERVIDOR` | `smtp.gmail.com` | Servidor de e-mail da recuperação de senha |
+| `SMTP_PORTA` | `465` | Porta com SSL desde o início |
+| `SMTP_USUARIO` | vazio | Endereço da conta Gmail do sistema. Sem ele, o pedido de recuperação responde 503 e o resto funciona |
+| `SMTP_SENHA` | vazio | Senha de app da mesma conta. Nunca vai para o repositório, log ou mensagem |
+| `EMAIL_REMETENTE_NOME` | `MindCare` | Nome que aparece para quem recebe |
+| `FRONTEND_URL` | `http://localhost:5173` | Base do link enviado no e-mail |
 
 Copie o `.env.example` para `.env` e preencha a senha do banco. O `.env` fica fora do
 repositório, e o `.env.example` guarda só o modelo.
@@ -280,6 +291,57 @@ Só metadados: nenhuma coluna guarda pergunta ou resposta.
 `parallel_tool_calls: false` no `openai/gpt-oss-120b`, e a resposta trouxe a contagem certa.
 A regra de recusar duas funções continua valendo também pelo backend.
 
+## Teste manual da recuperação de senha
+
+A suíte de testes nunca envia e-mail: ela usa um enviador simulado, e qualquer conexão
+SMTP real é bloqueada. O teste de verdade é este, feito à mão, com a conta Gmail do
+sistema (RS-2), nunca a conta pessoal de alguém do grupo.
+
+**1. Na conta Google do sistema** (uma vez só): a verificação em duas etapas precisa estar
+ligada. Em "Segurança", "Senhas de app", gere uma senha de app e copie. Ela aparece uma vez
+só, com 16 letras.
+
+**2. No `backend/.env`**, acrescente:
+
+```
+SMTP_USUARIO=<endereço da conta do sistema>
+SMTP_SENHA=<senha de app, sem espaços>
+FRONTEND_URL=http://localhost:5173
+JWT_SEGREDO=<um texto longo e fixo>
+```
+
+O `JWT_SEGREDO` precisa ser fixo: se ficar em branco, a API gera outro a cada reinício, e o
+link enviado deixa de valer.
+
+**3. Prepare um usuário de teste** com um e-mail que receba de verdade, pelo
+`http://localhost:8000/docs` (`POST /api/usuarios`, com um usuário de acesso
+administrativo). Suba o backend (`uvicorn app.main:app --reload`) e o frontend
+(`npm run dev`, em `frontend/`).
+
+**4. Peça o link:** em `http://localhost:5173/login`, clique em "Esqueci minha senha",
+informe o e-mail do usuário de teste e clique em "Enviar link". A tela mostra "Se o e-mail
+estiver cadastrado, você receberá um link para redefinir a senha.". Repita com um e-mail
+que não existe: a mensagem é a mesma, e nenhum e-mail chega.
+
+**5. Confira o e-mail:** remetente "MindCare", assunto "MindCare: redefinição de senha",
+texto simples, com o link `http://localhost:5173/redefinir-senha#token=...` e nenhum outro
+dado do usuário. Se não chegar, olhe a caixa de spam e o terminal do backend: uma falha no
+envio aparece como "Falha ao enviar o e-mail de redefinição de senha", seguida só do tipo
+do erro (por exemplo, `SMTPAuthenticationError` para senha de app errada).
+
+**6. Troque a senha:** abra o link. A barra de endereço passa a mostrar só
+`/redefinir-senha`, sem o token. Informe a nova senha duas vezes e clique em "Salvar nova
+senha". A tela de login mostra "Senha alterada. Entre com a nova senha.".
+
+**7. Entre com a senha nova:** funciona. Com a senha antiga, "E-mail ou senha inválidos.".
+
+**8. Use o mesmo link de novo:** abra outra vez o link do e-mail e tente outra senha. A tela
+mostra "O link de redefinição é inválido ou expirou. Peça um novo.".
+
+**9. Confira a auditoria** (`GET /api/auditoria`, com um usuário de acesso
+administrativo): há uma linha `editar` / `usuario` com o próprio usuário como autor. O
+pedido do link não grava nada.
+
 ## Estrutura
 
 ```
@@ -297,7 +359,7 @@ backend/
 │   └── modulos/       # um repositório por tabela e um serviço por módulo
 │       ├── agenda/    # agendamentos, séries recorrentes e transições de status
 │       ├── auditoria/ # gravação do log de auditoria e consulta (GET /api/auditoria)
-│       ├── auth/      # login
+│       ├── auth/      # login e recuperação de senha (email.py: o envio)
 │       ├── clinico/   # prontuário, sessão, adendo, encerramento e reabertura (conteúdo cifrado)
 │       ├── configuracao/ # configuração de atendimento e grade de horários
 │       ├── financeiro/   # cobranças, pagamentos e sugestão de cobrança

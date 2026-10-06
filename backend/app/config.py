@@ -34,6 +34,12 @@ PADROES = {
     "IA_URL_BASE": "https://api.groq.com/openai/v1",
     "IA_CHAVE_API": "",
     "IA_MODELO": "openai/gpt-oss-120b",
+    "SMTP_SERVIDOR": "smtp.gmail.com",
+    "SMTP_PORTA": "465",
+    "SMTP_USUARIO": "",
+    "SMTP_SENHA": "",
+    "EMAIL_REMETENTE_NOME": "MindCare",
+    "FRONTEND_URL": "http://localhost:5173",
 }
 
 log = logging.getLogger(__name__)
@@ -86,6 +92,16 @@ class Config:
     ia_url_base: str = PADROES["IA_URL_BASE"]
     ia_chave_api: str = ""
     ia_modelo: str = PADROES["IA_MODELO"]
+    # E-mail da recuperação de senha (etapa RS): conta Gmail do sistema, com
+    # senha de app, por SMTP com SSL desde o início. Sem usuário e senha, o
+    # pedido de recuperação responde 503, e o resto funciona.
+    smtp_servidor: str = PADROES["SMTP_SERVIDOR"]
+    smtp_porta: int = int(PADROES["SMTP_PORTA"])
+    smtp_usuario: str = ""
+    smtp_senha: str = ""
+    email_remetente_nome: str = PADROES["EMAIL_REMETENTE_NOME"]
+    # Base do link enviado no e-mail, sem barra no fim
+    frontend_url: str = PADROES["FRONTEND_URL"]
 
     @property
     def em_desenvolvimento(self) -> bool:
@@ -107,6 +123,10 @@ class Config:
     @property
     def ia_configurada(self) -> bool:
         return bool(self.ia_chave_api)
+
+    @property
+    def email_configurado(self) -> bool:
+        return bool(self.smtp_usuario and self.smtp_senha)
 
 
 def _texto(variaveis: dict[str, str], nome: str) -> str:
@@ -203,6 +223,14 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
                 "Gere uma com o comando indicado no .env.example."
             )
 
+    texto_porta = _texto(variaveis, "SMTP_PORTA")
+    try:
+        smtp_porta = int(texto_porta)
+    except ValueError:
+        smtp_porta = 0
+    if not 0 < smtp_porta < 65536:
+        raise ValueError(f"SMTP_PORTA inválida: {texto_porta!r}. Use um número de porta.")
+
     return Config(
         ambiente=ambiente,
         fuso_horario=fuso_horario,
@@ -219,6 +247,12 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
         ia_url_base=_texto(variaveis, "IA_URL_BASE").rstrip("/"),
         ia_chave_api=_texto(variaveis, "IA_CHAVE_API"),
         ia_modelo=_texto(variaveis, "IA_MODELO"),
+        smtp_servidor=_texto(variaveis, "SMTP_SERVIDOR"),
+        smtp_porta=smtp_porta,
+        smtp_usuario=_texto(variaveis, "SMTP_USUARIO"),
+        smtp_senha=_texto(variaveis, "SMTP_SENHA"),
+        email_remetente_nome=_texto(variaveis, "EMAIL_REMETENTE_NOME"),
+        frontend_url=_texto(variaveis, "FRONTEND_URL").rstrip("/"),
     )
 
 

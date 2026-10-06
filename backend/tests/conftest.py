@@ -12,6 +12,7 @@ normalmente.
 from __future__ import annotations
 
 import os
+import smtplib
 import uuid
 from pathlib import Path
 
@@ -44,6 +45,12 @@ CONFIGURACAO_DOS_TESTES = {
     "IA_URL_BASE": "https://api.groq.com/openai/v1",
     "IA_CHAVE_API": "",
     "IA_MODELO": "openai/gpt-oss-120b",
+    "SMTP_SERVIDOR": "smtp.teste.invalid",
+    "SMTP_PORTA": "465",
+    "SMTP_USUARIO": "",
+    "SMTP_SENHA": "",
+    "EMAIL_REMETENTE_NOME": "MindCare",
+    "FRONTEND_URL": "http://localhost:5173",
 }
 os.environ.update(CONFIGURACAO_DOS_TESTES)
 
@@ -67,6 +74,15 @@ def _bloquear_rede(self, requisicao: httpx.Request) -> httpx.Response:
 
 
 httpx.HTTPTransport.handle_request = _bloquear_rede
+
+
+# O mesmo para o e-mail: nenhuma conexão SMTP sai da máquina. Os testes usam o
+# enviador falso, e o enviador de verdade é testado com um SMTP_SSL simulado.
+def _bloquear_smtp(*args, **kwargs):
+    raise RedeBloqueada("Teste tentou abrir conexão SMTP. Use o enviador de e-mail falso.")
+
+
+smtplib.SMTP.connect = _bloquear_smtp
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARQUIVO_SQL = RAIZ / "sql" / "001_criacao_banco.sql"

@@ -15,6 +15,8 @@ import { apagarToken, guardarToken, lerToken } from "./token";
 export interface EstadoLogin {
   /** Tela interna que a pessoa tentou abrir, para voltar a ela depois do login. */
   de?: string;
+  /** Aviso de sucesso vindo de outra tela, como o da senha redefinida. */
+  mensagem?: string;
 }
 
 interface ValorAuth {

@@ -10,6 +10,7 @@ import { ProvedorAuth } from "./auth/ContextoAuth";
 import { RotaProtegida } from "./auth/RotaProtegida";
 import { TelaEsqueciSenha } from "./auth/TelaEsqueciSenha";
 import { TelaLogin } from "./auth/TelaLogin";
+import { TelaRedefinirSenha } from "./auth/TelaRedefinirSenha";
 import { Layout } from "./layout/Layout";
 import { TELAS } from "./layout/telas";
 import { TelaNaoEncontrada } from "./telas/nao-encontrada/TelaNaoEncontrada";
@@ -33,6 +34,7 @@ export function App() {
       <Routes>
         <Route path="/login" element={<TelaLogin />} />
         <Route path="/esqueci-senha" element={<TelaEsqueciSenha />} />
+        <Route path="/redefinir-senha" element={<TelaRedefinirSenha />} />
         <Route
           element={
             <RotaProtegida>

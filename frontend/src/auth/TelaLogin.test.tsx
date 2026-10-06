@@ -142,17 +142,17 @@ describe("identidade visual do login", () => {
 });
 
 describe("esqueci minha senha", () => {
-  it("o link leva à tela provisória, que volta ao login", async () => {
+  it("o link leva ao pedido do link de redefinição, que volta ao login", async () => {
     renderizarApp("/login");
     fireEvent.click(await screen.findByRole("link", { name: "Esqueci minha senha" }));
-    expect(await screen.findByText("A recuperação de senha por e-mail está em preparação.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Enviar link" })).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Voltar ao login" }));
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeTruthy();
   });
 
-  it("a tela provisória abre sem login", async () => {
+  it("a tela do pedido abre sem login", async () => {
     renderizarApp("/esqueci-senha");
-    expect(await screen.findByText("A recuperação de senha por e-mail está em preparação.")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Enviar link" })).toBeTruthy();
   });
 });
 
