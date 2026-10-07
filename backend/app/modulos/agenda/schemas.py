@@ -224,3 +224,11 @@ class AgendamentoListado(AgendamentoResposta):
 
     paciente_nome_completo: str
     paciente_nome_social: str | None
+
+
+class IntervaloLivre(BaseModel):
+    """Trecho livre da grade, no fuso da clínica (F3.1). O mesmo item da lista
+    "horarios" da função horarios_livres da IA. Nunca leva dado de paciente."""
+
+    inicio: datetime
+    fim: datetime

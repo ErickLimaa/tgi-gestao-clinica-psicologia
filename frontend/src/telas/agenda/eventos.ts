@@ -4,7 +4,7 @@
 import type { AgendamentoListado, HorarioAtendimento, Usuario } from "../../api/tipos";
 import { formatarRelogio, paraRelogio, relogioDaData } from "../../utilitarios/relogio";
 import { podeArrastar } from "./permissoesAgenda";
-import { CORES_SITUACAO, ROTULO_MODALIDADE, ROTULO_SITUACAO, situacaoDe } from "./status";
+import { CORES_SITUACAO, ROTULO_MODALIDADE, ROTULO_SITUACAO, situacaoDe, TEXTO_CARTAO } from "./status";
 
 /** O que vai em extendedProps de cada evento. */
 export interface DadosDoEvento {
@@ -58,9 +58,11 @@ export function paraEvento(agendamento: AgendamentoListado, usuario: Usuario, ag
     startEditable: podeArrastar(usuario, agendamento, agora),
     // A duração muda só pelo botão "Editar" (DF3-3).
     durationEditable: false,
-    backgroundColor: cores.fundo,
-    borderColor: cores.borda,
-    textColor: cores.texto,
+    // Cartão claro com texto escuro; a faixa na cor do status vem do conteúdo
+    // do evento (DF3.1-1). Só o cancelado mostra borda, tracejada.
+    backgroundColor: cores.claro,
+    borderColor: cores.tracejado ? cores.borda : cores.claro,
+    textColor: TEXTO_CARTAO,
     classNames: cores.tracejado ? ["evento-cancelado"] : [],
     extendedProps: { agendamento, rotuloAcessivel: rotuloDoEvento(agendamento) },
   };

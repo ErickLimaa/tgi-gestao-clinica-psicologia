@@ -51,7 +51,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   Etapa 10 foi a `0.10.0`, a Etapa 7, entregue depois dela, a `0.11.0`, a Etapa 9,
   a `0.12.0`, a Etapa 8, a `0.13.0`, a Etapa 11, a `0.14.0`, e a etapa RS
   (recuperação de senha), a `0.15.0`. A F3 (agenda no frontend), que acrescentou
-  ao backend o nome do paciente na listagem e a lista de psicólogos, a `0.16.0`.
+  ao backend o nome do paciente na listagem e a lista de psicólogos, a `0.16.0`, e a
+  F3.1 (ajustes da agenda), com a rota de horários livres, a `0.17.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -504,6 +505,13 @@ paciente não tem login.
   `nome` dos psicólogos ativos, em ordem de nome, para o seletor da agenda. Declarada
   antes de `/{usuario_id}` no router. A gestão de usuários continua exigindo acesso
   administrativo.
+- **F3.1. Horários livres:** `GET /api/usuarios/{id}/horarios-livres?data=AAAA-MM-DD`,
+  para qualquer usuário logado, devolve os intervalos livres do dia no fuso da clínica,
+  sem dado de paciente. Os erros seguem a grade (404, 422 para quem não é psicólogo,
+  inativo aceito). O cálculo puro fica em `app/modulos/agenda/horarios_livres.py`, e a
+  função `horarios_livres` da IA importa de lá: a tela e o assistente usam o mesmo
+  cálculo. A rota fica num segundo router da agenda (`router_horarios_livres`, prefixo
+  `/api`).
 
 ## Etapas
 

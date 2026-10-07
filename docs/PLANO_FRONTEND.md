@@ -137,6 +137,7 @@ commit, como no backend.
 | **RS** (concluída) | Recuperação de senha por e-mail, no backend e no frontend: telas `/esqueci-senha` e `/redefinir-senha` (`docs/ETAPA_RECUPERACAO_SENHA.md`) |
 | **F2** (concluída) | Pacientes e responsáveis: lista com busca, cadastro, detalhe, edição, desativar e reativar, e responsáveis legais (`docs/ETAPA_F2.md`; decisões na seção 9) |
 | **F3** (concluída) | Agenda: calendário, criar, editar, recorrência, remarcar arrastando e transições, inclusive a decisão de cobrança com a sugestão; divisão do pacote por tela (`docs/ETAPA_F3.md`; decisões na seção 10) |
+| **F3.1** (concluída) | Ajustes da agenda: novo visual, dias sem grade ocultos e escolha de data e depois de horário livre (`docs/ETAPA_F3_1.md`; decisões na seção 11) |
 | **F4** | Prontuário e sessões |
 | **F5** | Financeiro |
 | **F6** | Configuração, horários, integração com o Google, usuários e auditoria |
@@ -380,3 +381,64 @@ cinco pacotes do FullCalendar, aprovados na F-3, e duas mudanças pequenas no ba
 
 **Em aberto, para decisão do Erick:** operações sobre a série inteira (cancelar esta e
 as próximas) e redimensionar o evento pela borda.
+
+---
+
+## 11. Decisões da Etapa F3.1 (ajustes da agenda)
+
+Aprovadas pelo Erick em 07/10/2026, a partir do teste manual da F3. Especificação em
+`docs/ETAPA_F3_1.md`, com os desenhos `docs/mockup_agenda_semana.png` e
+`docs/mockup_novo_agendamento.png`. Nenhuma biblioteca nova e nenhuma regra de negócio
+nova. No backend, só a rota de horários livres (versão `0.17.0`).
+
+- **DF3.1-1. Novo visual da agenda.**
+  - Linhas de 44 px por meia hora, com a meia hora tracejada.
+  - Cartão claro na cor do status, com a faixa de 4 px à esquerda na cor do status;
+    nome do paciente em negrito (nome social em destaque); na segunda linha, o ícone
+    da modalidade e o horário; em eventos de uma hora ou mais, uma terceira linha com
+    o status. Cancelados, quando exibidos: sem fundo e com borda tracejada.
+  - **Todo texto do cartão em `#101D2B`**, inclusive o status. No desenho, o status
+    aparece escrito na cor do status, mas essa combinação não passa dos 4,5:1 sobre o
+    fundo claro (cerca de 4,46:1 no agendado). A cor fica só na faixa e na legenda
+    (decisão do Erick, 07/10/2026).
+  - Fundos claros: agendado `#E3F2F0`, confirmado `#E3EEFA`, realizado `#ECF0EF` e falta
+    `#FBEEDF`. Dia de hoje em `#E6F4F2`, com o número num círculo `#207A71`.
+  - Legenda das cores acima do calendário; o cancelado aparece como "Cancelado
+    (oculto)" com a caixa desmarcada.
+  - Cabeçalho próprio, com componentes do MUI (`CabecalhoAgenda.tsx`): setas, "Hoje",
+    o título e o grupo Dia, Semana e Mês, pela API do calendário. O cabeçalho do
+    FullCalendar fica desligado.
+  - Título por extenso (`titulo.ts`): "5 a 9 de outubro de 2026" na semana, do
+    primeiro ao último dia visível; "quarta-feira, 7 de outubro de 2026" no dia;
+    "outubro de 2026" no mês. Colunas "seg 5".
+  - O `tema.test.ts` confere o contraste de todas as combinações de texto e fundo.
+- **DF3.1-2. Dias sem grade ocultos** na semana e no mês (`diasOcultos.ts`), com o
+  `hiddenDays` do FullCalendar. Um dia sem grade com agendamento à vista no período
+  aparece. Sem grade nenhuma, todos os dias aparecem. A busca usa o período inteiro da
+  visão, e não só os dias visíveis, para achar o agendamento num dia oculto.
+- **DF3.1-3. Escolher a data e depois o horário livre** (`EscolhaDeHorario.tsx`).
+  - `DateCalendar` com dias passados e sem grade desativados (os sem grade, riscados).
+  - Os inícios vêm da rota `GET /api/usuarios/{id}/horarios-livres`, o mesmo cálculo do
+    assistente: de 30 em 30 minutos, em :00 e :30, só onde a sessão inteira cabe num
+    intervalo livre, separados em Manhã, Tarde e Noite (`horariosOferecidos.ts`).
+  - "Termina às 15:00 (60 min)": "alterar" mostra um `TimeField` para o fim, e o novo
+    fim define a duração em uso; a lista é recalculada com ela. Um início que deixa de
+    caber passa para "Outro horário".
+  - "Outro horário": `TimeField` para um início exato, fora dos botões.
+  - Na edição, o intervalo atual do agendamento volta para os livres, sem atravessar a
+    divisa entre blocos (D-E6-1), e aparece marcado.
+  - O clique num horário do calendário abre com a data e o horário: marcado, se estiver
+    na lista; em "Outro horário", se não estiver.
+  - Modalidade em dois botões; "Repetir" no rodapé, à esquerda, como na F3.
+
+**Outros pontos da implementação:**
+
+- Os seletores de hora usam a hora de relógio da clínica como UTC (`timezone="UTC"`),
+  para os números não mudarem com o fuso do computador (DF3-1).
+- Sem configuração de atendimento, a lista usa passos de 30 minutos e pede o fim.
+- Nos testes, o `simularApi` passa o endereço às respostas que são funções, para a rota
+  de horários livres responder conforme a data.
+
+**Limitação conhecida:** a falta continua ocupando o horário, por regra do banco (o
+`EXCLUDE` e o cálculo de livres só desconsideram o cancelado). O "encaixe após falta"
+fica para trabalho futuro e depende de decisão do Erick.

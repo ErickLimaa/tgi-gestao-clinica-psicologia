@@ -26,11 +26,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from app.modulos.agenda.horarios_livres import intervalos_livres
 from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.configuracao.repositorio import RepositorioHorarioAtendimento
 from app.modulos.financeiro.repositorio import RepositorioCobranca
 from app.modulos.ia.groq import MENSAGEM_RESPOSTA_INVALIDA, FalhaIa
-from app.modulos.ia.horarios import intervalos_livres
 from app.modulos.pacientes.repositorio import RepositorioPaciente
 
 FUNCOES_DE_SUGESTAO = ("sugerir_agendamento", "sugerir_cancelamento")

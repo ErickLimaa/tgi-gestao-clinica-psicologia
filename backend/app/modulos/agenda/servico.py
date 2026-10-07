@@ -27,7 +27,7 @@ cobrança vem de financeiro/regras.py, a mesma usada pelo financeiro.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -35,6 +35,7 @@ from app import config as modulo_config
 from app.base.repositorio import Linha
 from app.base.servico import ServicoBase, UsuarioLogado
 from app.erros import AcessoNegado, Conflito, NaoEncontrado, RegraViolada
+from app.modulos.agenda.horarios_livres import intervalos_livres
 from app.modulos.agenda.recorrencia import colisoes_entre_si, gerar_ocorrencias
 from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.agenda.schemas import (
@@ -170,6 +171,36 @@ class ServicoAgenda(ServicoBase):
     def obter(self, agendamento_id: str) -> Linha:
         self.exigir_autenticacao()
         return self._buscar_ou_404(agendamento_id)
+
+    def horarios_livres(self, psicologo_id: str, dia: date) -> list[dict]:
+        """Intervalos livres do psicólogo no dia, no fuso da clínica (F3.1).
+
+        As mesmas leituras e o mesmo cálculo da função horarios_livres da IA:
+        a grade, menos os agendamentos não cancelados (a falta ocupa), menos o
+        que já passou. Leitura para qualquer usuário logado, como a grade
+        (D-E4-4). Nenhum dado de paciente sai daqui.
+        """
+        self.exigir_autenticacao()
+        psicologo = self.usuarios.buscar_por_id(psicologo_id)
+        if psicologo is None:
+            raise NaoEncontrado("Usuário não encontrado.")
+        if psicologo["perfil"] != "psicologo":
+            raise RegraViolada("Horários livres só existem para usuários com perfil psicólogo.")
+
+        fuso = modulo_config.config.fuso
+        # O dia inteiro no fuso da clínica, em intervalo semiaberto (D-E6-8)
+        de = datetime.combine(dia, time(0), tzinfo=fuso)
+        ate = datetime.combine(dia + timedelta(days=1), time(0), tzinfo=fuso)
+        ocupados = [
+            (linha["inicio"], linha["fim"])
+            for linha in self.agendamentos.ocupados_no_periodo(psicologo_id, de, ate)
+        ]
+        livres = intervalos_livres(
+            self.horarios.listar_por_psicologo(psicologo_id), ocupados, dia, dia, agora(), fuso
+        )
+        return [
+            {"inicio": inicio.astimezone(fuso), "fim": fim.astimezone(fuso)} for inicio, fim in livres
+        ]
 
     # ------------------------------------------------------------------
     # Criação

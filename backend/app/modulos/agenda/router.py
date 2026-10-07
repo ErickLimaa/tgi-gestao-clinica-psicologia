@@ -19,7 +19,7 @@ efetivar(), seria chamar antes do commit.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 import httpx
@@ -34,6 +34,7 @@ from app.modulos.agenda.schemas import (
     AgendamentoResposta,
     CancelamentoCriar,
     FaltaCriar,
+    IntervaloLivre,
     RealizadoCriar,
     SerieCriar,
     Status,
@@ -44,6 +45,10 @@ from app.modulos.integracoes.servico import ServicoIntegracaoGoogle
 from app.seguranca.acesso import ip_da_requisicao, usuario_atual
 
 router = APIRouter(prefix="/api/agendamentos", tags=["agenda"])
+# Horários livres ficam sob o psicólogo, ao lado da grade (/api/usuarios/{id}/horarios),
+# mas o cálculo é da agenda. Por isso um segundo router, com prefixo /api, como o
+# do financeiro faz com a sugestão de cobrança.
+router_horarios_livres = APIRouter(prefix="/api", tags=["agenda"])
 
 
 def _servico(conexao, usuario: UsuarioLogado, request: Request) -> ServicoAgenda:
@@ -235,3 +240,19 @@ def marcar_falta(
         valor=dados.valor,
         data_vencimento=dados.data_vencimento,
     )
+
+
+@router_horarios_livres.get(
+    "/usuarios/{psicologo_id}/horarios-livres", response_model=list[IntervaloLivre]
+)
+def listar_horarios_livres(
+    conexao: Conexao,
+    psicologo_id: UUID,
+    data: date,
+    request: Request,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+):
+    """Intervalos livres do psicólogo na data, no fuso da clínica: a grade, menos os
+    agendamentos não cancelados, menos o que já passou. O mesmo cálculo do assistente.
+    Qualquer usuário logado lê. Sem dado de paciente."""
+    return _servico(conexao, usuario, request).horarios_livres(str(psicologo_id), data)

@@ -17,6 +17,7 @@ from app.config import config
 from app.db import criar_conexao
 from app.erros import RegraViolada
 from app.modulos.agenda.recorrencia import colisoes_entre_si, gerar_ocorrencias
+from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.agenda.schemas import AgendamentoCriar
 from app.modulos.agenda.servico import (
     MOTIVO_OCUPADO,
@@ -24,7 +25,10 @@ from app.modulos.agenda.servico import (
     ServicoAgenda,
 )
 from app.modulos.configuracao.schemas import HorarioAlterar
+from app.modulos.configuracao.repositorio import RepositorioHorarioAtendimento
 from app.modulos.configuracao.servico import ServicoConfiguracao
+from app.modulos.financeiro.repositorio import RepositorioCobranca
+from app.modulos.ia.funcoes import Contexto, executar
 from app.modulos.pacientes.repositorio import RepositorioPaciente
 from app.modulos.pacientes.servico import ServicoPaciente
 from app.modulos.usuarios.repositorio import RepositorioUsuario
@@ -1155,3 +1159,135 @@ def test_mudanca_na_grade_e_agendamento_simultaneos_respeitam_a_grade_nova(
     assert isinstance(erro, RegraViolada), erro
     assert erro.mensagem.startswith("Fora da grade")
     assert agendamentos_do_paciente(conexao, c.paciente) == []
+
+
+# --------------------------------------------------------------------------
+# 11. Horários livres para a tela (F3.1)
+# --------------------------------------------------------------------------
+
+
+def livres(cliente, psicologo, dia: date, quem):
+    return cliente.get(
+        f"/api/usuarios/{psicologo['id']}/horarios-livres",
+        params={"data": dia.isoformat()},
+        headers=token_de(quem),
+    )
+
+
+def livres_ok(cliente, psicologo, dia: date, quem) -> list[tuple[datetime, datetime]]:
+    resposta = livres(cliente, psicologo, dia, quem)
+    assert resposta.status_code == 200, resposta.text
+    return [(instante(item["inicio"]), instante(item["fim"])) for item in resposta.json()]
+
+
+def test_horarios_livres_descontam_os_agendamentos_e_vem_no_fuso_da_clinica(cliente, c):
+    agendar_ok(cliente, c, local(SEGUNDA, "09:00"))
+
+    resposta = livres(cliente, c.ana, SEGUNDA, c.secretaria)
+
+    assert resposta.status_code == 200, resposta.text
+    dia = SEGUNDA.isoformat()
+    # A duração da configuração é 60 minutos; os dois blocos não se juntam.
+    assert resposta.json() == [
+        {"inicio": f"{dia}T08:00:00-03:00", "fim": f"{dia}T09:00:00-03:00"},
+        {"inicio": f"{dia}T10:00:00-03:00", "fim": f"{dia}T12:00:00-03:00"},
+        {"inicio": f"{dia}T14:00:00-03:00", "fim": f"{dia}T18:00:00-03:00"},
+    ]
+
+
+def test_horarios_livres_da_rota_e_do_assistente_sao_os_mesmos(cliente, conexao, c):
+    """A tela e o assistente usam o mesmo cálculo e devem dar a mesma resposta."""
+    agendar_ok(cliente, c, local(SEGUNDA, "09:00"))
+    agendar_ok(cliente, c, local(SEGUNDA, "15:30"), fim=local(SEGUNDA, "16:10").isoformat())
+    gravar(conexao, c.paciente, c.ana, local(SEGUNDA, "11:00"), status="falta")
+
+    da_rota = livres_ok(cliente, c.ana, SEGUNDA, c.secretaria)
+
+    contexto = Contexto(
+        psicologo_id=str(c.ana["id"]), mencoes={}, agora=datetime.now(timezone.utc), fuso=FUSO,
+        agendamentos=RepositorioAgendamento(conexao), cobrancas=RepositorioCobranca(conexao),
+        horarios=RepositorioHorarioAtendimento(conexao), pacientes=RepositorioPaciente(conexao),
+    )
+    periodo = f'{{"de": "{SEGUNDA.isoformat()}", "ate": "{SEGUNDA.isoformat()}"}}'
+    do_assistente = executar("horarios_livres", periodo, contexto).para_tela["horarios"]
+    conexao.rollback()
+
+    assert da_rota == [(instante(item["inicio"]), instante(item["fim"])) for item in do_assistente]
+    assert len(da_rota) == 4
+
+
+def test_cancelado_libera_o_horario_e_falta_ocupa(cliente, conexao, c):
+    gravar(conexao, c.paciente, c.ana, local(SEGUNDA, "08:00"), status="cancelado")
+    gravar(conexao, c.paciente, c.ana, local(SEGUNDA, "10:00"), status="falta")
+
+    intervalos = livres_ok(cliente, c.ana, SEGUNDA, c.secretaria)
+
+    assert intervalos[:2] == [
+        (local(SEGUNDA, "08:00"), local(SEGUNDA, "10:00")),
+        (local(SEGUNDA, "11:00"), local(SEGUNDA, "12:00")),
+    ]
+
+
+def test_o_que_ja_passou_nao_aparece(cliente, conexao, c):
+    hoje = datetime.now(FUSO).date()
+    psicologa = criar_psicologo(conexao, email="dora@clinica.com", crp="06/444")
+    criar_bloco(conexao, psicologa, dia=hoje.isoweekday(), inicio="00:00", fim="23:59")
+
+    agora = datetime.now(timezone.utc)
+    intervalos = livres_ok(cliente, psicologa, hoje, c.secretaria)
+
+    assert all(inicio >= agora - timedelta(minutes=1) and fim > agora for inicio, fim in intervalos)
+    assert len(intervalos) <= 1
+
+
+def test_dia_sem_grade_volta_vazio(cliente, c):
+    assert livres_ok(cliente, c.ana, TERCA, c.secretaria) == []
+
+
+def test_horarios_livres_nao_tem_dado_de_paciente(cliente, conexao, c):
+    alex = gravar_paciente(conexao, nome="Alexandre Lima", nome_social="Alex Lima")
+    agendar_ok(cliente, c, local(SEGUNDA, "09:00"), paciente=alex)
+
+    resposta = livres(cliente, c.ana, SEGUNDA, c.secretaria)
+
+    assert resposta.status_code == 200
+    assert {chave for item in resposta.json() for chave in item} == {"inicio", "fim"}
+    for texto in ("Alexandre", "Alex Lima", str(alex["id"]), "paciente"):
+        assert texto not in resposta.text
+
+
+@pytest.mark.parametrize("quem", ["secretaria", "admin", "bruno", "ana"])
+def test_horarios_livres_servem_a_qualquer_perfil(cliente, c, quem):
+    resposta = livres(cliente, c.ana, SEGUNDA, getattr(c, quem))
+    assert resposta.status_code == 200, resposta.text
+    assert len(resposta.json()) == 2
+
+
+def test_horarios_livres_exigem_login(cliente, c):
+    resposta = cliente.get(
+        f"/api/usuarios/{c.ana['id']}/horarios-livres", params={"data": SEGUNDA.isoformat()}
+    )
+    assert resposta.status_code == 401
+
+
+def test_horarios_livres_de_psicologo_inexistente_da_404(cliente, c):
+    resposta = livres(cliente, {"id": ID_INEXISTENTE}, SEGUNDA, c.secretaria)
+    assert resposta.status_code == 404
+    assert resposta.json() == {"detalhe": "Usuário não encontrado."}
+
+
+def test_horarios_livres_de_quem_nao_e_psicologo_da_422(cliente, c):
+    resposta = livres(cliente, c.secretaria, SEGUNDA, c.secretaria)
+    assert resposta.status_code == 422
+    assert resposta.json()["detalhe"] == "Horários livres só existem para usuários com perfil psicólogo."
+
+
+def test_horarios_livres_exigem_data_valida(cliente, c):
+    sem_data = cliente.get(f"/api/usuarios/{c.ana['id']}/horarios-livres", headers=token_de(c.secretaria))
+    invalida = cliente.get(
+        f"/api/usuarios/{c.ana['id']}/horarios-livres", params={"data": "08/10/2026"},
+        headers=token_de(c.secretaria),
+    )
+    assert sem_data.status_code == 422
+    assert invalida.status_code == 422
+    assert invalida.json()["erros"][0]["campo"] == "data"

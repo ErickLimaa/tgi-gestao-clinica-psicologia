@@ -174,3 +174,9 @@ export interface SugestaoCobranca {
   falta: { cobrar: boolean };
   cancelamento_pelo_paciente: { tardio: boolean | null; cobrar: boolean };
 }
+
+/** IntervaloLivre, de GET /api/usuarios/{id}/horarios-livres (F3.1). Sem dado de paciente. */
+export interface IntervaloLivre {
+  inicio: string;
+  fim: string;
+}

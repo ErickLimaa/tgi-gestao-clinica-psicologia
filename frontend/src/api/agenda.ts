@@ -6,6 +6,7 @@ import type {
   Agendamento,
   AgendamentoListado,
   Frequencia,
+  IntervaloLivre,
   Modalidade,
   SugestaoCobranca,
 } from "./tipos";
@@ -91,4 +92,15 @@ export function marcarRealizado(id: string, cobranca: DadosCobranca = {}): Promi
 
 export function obterSugestaoCobranca(id: string, sinal?: AbortSignal): Promise<SugestaoCobranca> {
   return requisicao<SugestaoCobranca>("GET", `/api/agendamentos/${id}/sugestao-cobranca`, { sinal });
+}
+
+/**
+ * Intervalos livres do psicólogo na data, no fuso da clínica: o mesmo cálculo
+ * da função horarios_livres do assistente. `data` como "2026-10-08".
+ */
+export function listarHorariosLivres(psicologoId: string, data: string, sinal?: AbortSignal): Promise<IntervaloLivre[]> {
+  const parametros = new URLSearchParams({ data });
+  return requisicao<IntervaloLivre[]>("GET", `/api/usuarios/${psicologoId}/horarios-livres?${parametros.toString()}`, {
+    sinal,
+  });
 }

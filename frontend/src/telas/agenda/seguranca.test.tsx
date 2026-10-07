@@ -9,8 +9,6 @@ import { CHAVE_TOKEN } from "../../auth/token";
 import {
   campo,
   chamadas,
-  digitarData,
-  escolherOpcao,
   PSICOLOGA,
   renderizarAppComEndereco,
   respostaJson,
@@ -52,6 +50,9 @@ describe("segurança dos dados na agenda", () => {
       "GET /api/usuarios/psicologos": respostaJson(200, [{ id: PSICOLOGA.id, nome: PSICOLOGA.nome }]),
       [`GET /api/usuarios/${PSICOLOGA.id}/horarios`]: respostaJson(200, GRADE),
       [`GET /api/usuarios/${PSICOLOGA.id}/configuracao`]: respostaJson(200, CONFIGURACAO),
+      [`GET /api/usuarios/${PSICOLOGA.id}/horarios-livres`]: respostaJson(200, [
+        { inicio: "2026-10-08T08:00:00-03:00", fim: "2026-10-08T18:00:00-03:00" },
+      ]),
       "GET /api/agendamentos": respostaJson(200, [ITEM]),
       "GET /api/pacientes": respostaJson(200, [ADULTO]),
       "POST /api/agendamentos": respostaJson(201, ITEM),
@@ -71,8 +72,10 @@ describe("segurança dos dados na agenda", () => {
     paciente.focus();
     fireEvent.change(paciente, { target: { value: "Mar" } });
     fireEvent.click(await screen.findByRole("option", { name: /Maria Souza/ }));
-    digitarData("agendamento-inicio", "08/10/2026 09:00");
-    escolherOpcao("Modalidade", "Presencial", novo);
+    await waitFor(() => expect((within(novo).getByRole("gridcell", { name: "8" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(novo).getByRole("gridcell", { name: "8" }));
+    fireEvent.click(await within(novo).findByRole("button", { name: "09:00" }));
+    fireEvent.click(within(within(novo).getByRole("group", { name: "Modalidade" })).getByRole("button", { name: "Presencial" }));
     fireEvent.click(within(novo).getByRole("button", { name: "Salvar" }));
     expect(await screen.findByText("Agendamento criado.")).toBeTruthy();
     anotarEndereco();
@@ -81,7 +84,7 @@ describe("segurança dos dados na agenda", () => {
     fireEvent.click(document.querySelector(".fc-event[aria-label]") as HTMLElement);
     fireEvent.click(within(screen.getByRole("dialog", { name: "Agendamento" })).getByRole("button", { name: "Editar" }));
     const edicao = screen.getByRole("dialog", { name: "Editar agendamento" });
-    escolherOpcao("Modalidade", "Online", edicao);
+    fireEvent.click(within(within(edicao).getByRole("group", { name: "Modalidade" })).getByRole("button", { name: "Online" }));
     fireEvent.click(within(edicao).getByRole("button", { name: "Salvar" }));
     expect(await screen.findByText("Agendamento atualizado.")).toBeTruthy();
     anotarEndereco();

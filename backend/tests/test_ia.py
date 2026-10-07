@@ -27,6 +27,7 @@ from cryptography.fernet import Fernet
 from app import config as modulo_config
 from app.db import criar_conexao
 from app.erros import Conflito
+from app.modulos.agenda.horarios_livres import intervalos_livres
 from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.agenda.schemas import AgendamentoCriar
 from app.modulos.agenda.servico import ServicoAgenda
@@ -36,7 +37,6 @@ from app.modulos.ia import repositorio as modulo_repositorio_ia
 from app.modulos.ia import router as router_ia
 from app.modulos.ia.funcoes import Contexto, executar, instrucao_de_sistema
 from app.modulos.ia.groq import TEMPO_LIMITE_SEGUNDOS, obter_cliente_http_ia
-from app.modulos.ia.horarios import intervalos_livres
 from app.modulos.ia.schemas import AprovacaoAgendamento
 from app.modulos.ia.servico import RESPOSTA_FORA_DE_ESCOPO, ServicoAssistente
 from app.modulos.pacientes.repositorio import RepositorioPaciente

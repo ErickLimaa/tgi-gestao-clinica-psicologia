@@ -32,8 +32,10 @@ import type { ModoFormulario } from "./DialogoAgendamento";
 import { DialogoAgendamento } from "./DialogoAgendamento";
 import { DialogoDetalheAgendamento } from "./DialogoDetalheAgendamento";
 import { DialogoRemarcar } from "./DialogoRemarcar";
+import { diasOcultos } from "./diasOcultos";
 import type { Remarcacao, SoltarEvento } from "./eventos";
 import { eventosVisiveis, faixaDeHoras, paraExpediente, remarcacaoDoArraste } from "./eventos";
+import { LegendaStatus } from "./LegendaStatus";
 import { gereQualquerAgenda, podeEscreverNaAgenda } from "./permissoesAgenda";
 import type { ResultadoOperacao } from "./resultado";
 import { AVISO_GOOGLE, comoErroApi, falhouNoGoogle } from "./resultado";
@@ -137,6 +139,8 @@ function Agenda({ usuario }: { usuario: Usuario }) {
   }, [psicologoId, periodo, versao]);
 
   const eventos = eventosVisiveis(agendamentos, mostrarCancelados, usuario, agora);
+  // Dias sem grade ficam ocultos, a não ser que tenham agendamento à vista (DF3.1-2).
+  const ocultos = diasOcultos(horarios ?? [], eventos.map((evento) => evento.extendedProps.agendamento));
   const grade = horarios ?? [];
   const escreve = Boolean(psicologoId) && podeEscreverNaAgenda(usuario, psicologoId);
 
@@ -231,6 +235,8 @@ function Agenda({ usuario }: { usuario: Usuario }) {
           eventos={eventos}
           expediente={paraExpediente(grade)}
           faixa={faixaDeHoras(grade)}
+          ocultos={ocultos}
+          legenda={<LegendaStatus mostrarCancelados={mostrarCancelados} />}
           visaoInicial={visaoInicial}
           agora={agora}
           aoMudarPeriodo={mudarPeriodo}

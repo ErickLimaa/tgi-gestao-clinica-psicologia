@@ -51,7 +51,8 @@ export function respostaJson(status: number, corpo: unknown): Response {
   });
 }
 
-type Resposta = Response | Error | (() => Response);
+/** Uma função recebe o endereço chamado, para responder conforme a consulta. */
+type Resposta = Response | Error | ((endereco: URL) => Response);
 
 /**
  * Simula a API por "MÉTODO /caminho". Rota não simulada falha o teste.
@@ -59,7 +60,8 @@ type Resposta = Response | Error | (() => Response);
  */
 export function simularApi(rotas: Record<string, Resposta>) {
   const simulado = vi.fn(async (endereco: string | URL | Request, init?: RequestInit) => {
-    const caminho = new URL(String(endereco)).pathname;
+    const url = new URL(String(endereco));
+    const caminho = url.pathname;
     const chave = `${init?.method ?? "GET"} ${caminho}`;
     const resposta = rotas[chave];
     if (resposta === undefined) {
@@ -68,7 +70,7 @@ export function simularApi(rotas: Record<string, Resposta>) {
     if (resposta instanceof Error) {
       throw new TypeError("Failed to fetch");
     }
-    return typeof resposta === "function" ? resposta() : resposta.clone();
+    return typeof resposta === "function" ? resposta(url) : resposta.clone();
   });
   vi.stubGlobal("fetch", simulado);
   return simulado;

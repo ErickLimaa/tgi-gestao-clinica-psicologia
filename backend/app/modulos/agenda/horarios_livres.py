@@ -4,6 +4,12 @@ Livre é o trecho de um bloco de horario_atendimento que não toca nenhum
 agendamento não cancelado e que ainda não passou. O resultado são intervalos,
 e não horários do tamanho de uma sessão: assim não há regra de alinhamento a
 inventar (decisão B da Etapa 11). O intervalo segue o [) da agenda.
+
+Nasceu no módulo da IA (Etapa 11) e passou para a agenda na F3.1, porque a
+tela de agendamento também o usa (GET /api/usuarios/{id}/horarios-livres). A
+IA importa daqui, como a agenda importa o financeiro/regras.py: são funções
+puras, e nenhum serviço importa outro. Assim a tela e o assistente sempre dão
+a mesma resposta.
 """
 
 from __future__ import annotations

@@ -93,16 +93,20 @@ describe("calendário da agenda", () => {
       de: "2026-10-05T00:00:00-03:00",
       ate: "2026-10-12T00:00:00-03:00",
     });
-    expect(screen.getByText("5 – 11 de out. de 2026")).toBeTruthy();
+    // Sábado e domingo sem grade ficam ocultos (DF3.1-2), e o título acompanha.
+    expect(screen.getByRole("heading", { name: "5 a 9 de outubro de 2026" })).toBeTruthy();
   });
 
   it("o evento mostra o nome social em destaque, o horário da clínica e o status no rótulo", async () => {
     abrirAgenda(SECRETARIA, [agendamento({ paciente_nome_social: "Alex Lima", paciente_nome_completo: "Alexandre Lima" })]);
 
     const item = await evento(/^Alex Lima, 07\/10\/2026 14:00 às 15:00, Presencial, Agendado$/);
-    const textos = Array.from(item.querySelectorAll(".MuiTypography-root")).map((elemento) => elemento.textContent);
-    expect(textos).toEqual(["Alex Lima", "Alexandre Lima"]);
-    expect(item.textContent).toContain("14:00");
+    const linhas = Array.from(item.querySelectorAll(".MuiTypography-root"));
+    // Nome social em negrito, na primeira linha; o horário da clínica na segunda.
+    expect(linhas[0].textContent).toBe("Alex Lima");
+    expect(getComputedStyle(linhas[0]).fontWeight).toBe("700");
+    expect(item.textContent).toContain("14:00 – 15:00");
+    expect(item.textContent).not.toContain("Alexandre Lima");
   });
 
   it("trocar de psicólogo refaz a busca e cancela a anterior", async () => {
@@ -122,7 +126,7 @@ describe("calendário da agenda", () => {
     const api = abrirAgenda(SECRETARIA, [agendamento()]);
     await evento(/Maria Souza/);
 
-    fireEvent.click(screen.getByTitle("Próximo Semana"));
+    fireEvent.click(screen.getByRole("button", { name: "Próximo período" }));
 
     await waitFor(() =>
       expect(buscas(api).at(-1)).toMatchObject({ de: "2026-10-12T00:00:00-03:00", ate: "2026-10-19T00:00:00-03:00" }),
@@ -215,5 +219,78 @@ describe("aviso do Google Calendar", () => {
   it("sincronizado, nada aparece", async () => {
     await cancelarComGoogle({ situacao: "sincronizado" });
     expect(screen.queryByText(AVISO_GOOGLE)).toBeNull();
+  });
+});
+
+describe("visual da agenda (DF3.1-1 e DF3.1-2)", () => {
+  const colunas = () =>
+    Array.from(document.querySelectorAll(".fc-col-header-cell")).map((celula) => celula.textContent);
+
+  it("o título fica por extenso na semana, no dia e no mês", async () => {
+    abrirAgenda(SECRETARIA, [agendamento()]);
+    expect(await screen.findByRole("heading", { name: "5 a 9 de outubro de 2026" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dia" }));
+    expect(await screen.findByRole("heading", { name: "terça-feira, 6 de outubro de 2026" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mês" }));
+    expect(await screen.findByRole("heading", { name: "outubro de 2026" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mês" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("as colunas mostram o dia abreviado e o número, sem os dias sem grade", async () => {
+    abrirAgenda(SECRETARIA, [agendamento()]);
+    await evento(/Maria Souza/);
+    expect(colunas()).toEqual(["seg5", "ter6", "qua7", "qui8", "sex9"]);
+    expect(document.querySelector(".fc-day-today")).not.toBeNull();
+  });
+
+  it("um dia sem grade com agendamento no período aparece", async () => {
+    const noSabado = agendamento({
+      id: "cccccccc-0000-0000-0000-000000000010",
+      inicio: "2026-10-10T09:00:00-03:00",
+      fim: "2026-10-10T10:00:00-03:00",
+      paciente_nome_completo: "Sara Sábado",
+    });
+    abrirAgenda(SECRETARIA, [agendamento(), noSabado]);
+    await evento(/Sara Sábado/);
+    expect(colunas()).toEqual(["seg5", "ter6", "qua7", "qui8", "sex9", "sáb10"]);
+  });
+
+  it("sem grade nenhuma, todos os dias aparecem", async () => {
+    abrirAgenda(SECRETARIA, [agendamento()], { [`GET /api/usuarios/${PSICOLOGA.id}/horarios`]: respostaJson(200, []) });
+    await screen.findByText(AVISO_SEM_GRADE);
+    await evento(/Maria Souza/);
+    expect(colunas()).toHaveLength(7);
+    expect(screen.getByRole("heading", { name: "5 a 11 de outubro de 2026" })).toBeTruthy();
+  });
+
+  it("a terceira linha, com o status, só aparece em eventos de uma hora ou mais", async () => {
+    const curto = agendamento({
+      id: "cccccccc-0000-0000-0000-000000000011",
+      inicio: "2026-10-08T09:00:00-03:00",
+      fim: "2026-10-08T09:30:00-03:00",
+      paciente_nome_completo: "Caio Curto",
+    });
+    abrirAgenda(SECRETARIA, [agendamento(), curto]);
+
+    const longo = await evento(/^Maria Souza/);
+    const meiaHora = await evento(/^Caio Curto/);
+    expect(longo.textContent).toContain("Agendado");
+    expect(meiaHora.textContent).toContain("09:00 – 09:30");
+    expect(meiaHora.textContent).not.toContain("Agendado");
+    // O rótulo acessível continua com o status, mesmo sem a terceira linha.
+    expect(meiaHora.getAttribute("aria-label")).toMatch(/Agendado$/);
+  });
+
+  it("a legenda mostra os status e diz quando os cancelados estão ocultos", async () => {
+    abrirAgenda(SECRETARIA, [agendamento()]);
+    const legenda = await screen.findByRole("list", { name: "Legenda dos status" });
+    expect(within(legenda).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Agendado", "Confirmado", "Realizado", "Falta", "Cancelado (oculto)",
+    ]);
+
+    fireEvent.click(screen.getByLabelText("Mostrar cancelados"));
+    expect(within(legenda).getByText("Cancelado")).toBeTruthy();
   });
 });

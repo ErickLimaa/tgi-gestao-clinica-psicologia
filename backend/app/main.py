@@ -20,6 +20,7 @@ from app import db
 from app.config import Config, config
 from app.erros import ErroNegocio
 from app.modulos.agenda.router import router as router_agenda
+from app.modulos.agenda.router import router_horarios_livres
 from app.modulos.auditoria.router import router as router_auditoria
 from app.modulos.auth.router import router as router_auth
 from app.modulos.clinico.router import router as router_clinico
@@ -46,7 +47,7 @@ MENSAGENS_HTTP = {
 MENSAGEM_HTTP_GENERICA = "Não foi possível atender a requisição."
 
 log = logging.getLogger(__name__)
-VERSAO = "0.16.0"
+VERSAO = "0.17.0"
 
 
 def registrar_tratadores(app: FastAPI) -> None:
@@ -179,6 +180,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     app.include_router(router_configuracao)
     app.include_router(router_pacientes)
     app.include_router(router_agenda)
+    app.include_router(router_horarios_livres)
     app.include_router(router_integracoes)
     app.include_router(router_clinico)
     app.include_router(router_auditoria)

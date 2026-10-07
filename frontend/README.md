@@ -214,3 +214,30 @@ da API, em `http://127.0.0.1:8000/docs`, nas rotas `PUT
    tem só `clinica.token`, o Local Storage no máximo `clinica.email`, e que a aba
    Console não mostra dado de paciente. Na aba Network, a agenda baixa o pedaço
    `TelaAgenda-...js` só quando é aberta.
+
+## Teste manual da F3.1 (ajustes da agenda)
+
+Com um psicólogo com grade de segunda a sexta e pacientes ativos, como no teste da F3.
+
+1. **Visual.** Abra a agenda: a semana aparece só de segunda a sexta, com o título por
+   extenso ("5 a 9 de outubro de 2026"), as colunas "seg 5", "ter 6"... e o dia de
+   hoje em verde-claro, com o número num círculo. Acima do calendário, a legenda das
+   cores. Crie dois atendimentos de 30 minutos seguidos: cada um mostra o nome e o
+   horário inteiros. Nos de uma hora, aparece também o status escrito.
+2. **Dias ocultos.** Pelo `/docs`, cadastre um bloco num sábado
+   (`POST /api/usuarios/{id}/horarios`): o sábado aparece na agenda. Apague o bloco
+   (`DELETE /api/horarios/{id}`) e recarregue: o sábado some.
+3. **Novo agendamento.** Clique em "Novo agendamento" e escolha um dia no calendário
+   do mês: os dias passados e os sem grade ficam desativados. Aparecem só os horários
+   livres, por turno. Escolha um, salve e abra de novo no mesmo dia: aquele horário
+   sumiu da lista.
+4. **Duração e outro horário.** No formulário, depois de escolher um horário, use
+   "alterar" para terminar 30 minutos depois do início: a lista muda. Use "Outro
+   horário" com 14:10 e salve: o atendimento fica às 14:10.
+5. **Editar.** Abra um agendamento e clique em "Editar": o horário atual aparece
+   marcado entre os livres. Troque para outro horário livre e salve.
+6. **Clique no calendário.** Clique num horário livre da semana: o formulário abre com
+   a data e o horário já marcados.
+7. **Assistente.** Se a chave do Groq estiver configurada, pergunte ao assistente os
+   horários livres do mesmo dia e compare com a tela: os intervalos são os mesmos (a
+   tela mostra os inícios de 30 em 30 minutos dentro deles).
