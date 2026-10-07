@@ -30,7 +30,7 @@ import { NomePaciente } from "../pacientes/NomePaciente";
 import { DialogoDecisaoCobranca, DialogoRealizado } from "./DialogosCobranca";
 import type { TipoDecisao } from "./DialogosCobranca";
 import type { Botao } from "./permissoesAgenda";
-import { acaoDeSessao, botoesDoDetalhe } from "./permissoesAgenda";
+import { acaoDeSessao, botoesDoDetalhe, ehPsicologoDoAtendimento } from "./permissoesAgenda";
 import type { ResultadoOperacao } from "./resultado";
 import { comoErroApi } from "./resultado";
 import { ChipSituacaoAgendamento } from "./ChipSituacaoAgendamento";
@@ -87,6 +87,10 @@ export function DialogoDetalheAgendamento({
   const navegar = useNavigate();
   const botoes = botoesDoDetalhe(usuario, agendamento, agora);
   const sessao = acaoDeSessao(usuario, agendamento);
+  // "Ver cobrança": só a secretária e o psicólogo do atendimento (DF5-4).
+  const verCobranca =
+    agendamento.cobranca_id !== null &&
+    (usuario.perfil === "secretaria" || ehPsicologoDoAtendimento(usuario, agendamento));
 
   /** Cria a sessão em rascunho e abre a página dela (DF4-2). */
   async function registrarSessao() {
@@ -174,6 +178,11 @@ export function DialogoDetalheAgendamento({
           </Stack>
         </DialogContent>
         <DialogActions sx={{ flexWrap: "wrap", gap: 1 }}>
+          {verCobranca && (
+            <Button variant="outlined" component={LinkDoRoteador} to={`/financeiro/${agendamento.cobranca_id}`}>
+              Ver cobrança
+            </Button>
+          )}
           {sessao === "registrar" && (
             <Button variant="contained" onClick={registrarSessao} disabled={ocupado}>
               Registrar sessão

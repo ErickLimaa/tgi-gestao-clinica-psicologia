@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router";
 
 import type { AgendamentoListado, Usuario } from "../../api/tipos";
 import {
+  ADMIN,
   campo,
   chamadas,
   corpoEnviado,
@@ -314,5 +315,36 @@ describe("sessão e atalho do paciente (F4)", () => {
     expect(link.getAttribute("href")).toBe(`/pacientes/${agendamento().paciente_id}`);
     fireEvent.click(link);
     expect(await screen.findByText("cadastro do paciente")).toBeTruthy();
+  });
+});
+
+describe("Ver cobrança (DF5-4)", () => {
+  const COM_COBRANCA = { ...PASSADO, status: "realizado" as const, cobranca_id: "77777777-0000-0000-0000-000000000001" };
+
+  it("a secretária e o psicólogo do atendimento veem o link para a cobrança", () => {
+    abrir(COM_COBRANCA, SECRETARIA);
+    expect(within(detalhe()).getByRole("link", { name: "Ver cobrança" }).getAttribute("href")).toBe(
+      "/financeiro/77777777-0000-0000-0000-000000000001",
+    );
+  });
+
+  it("o psicólogo do atendimento também vê", () => {
+    abrir(COM_COBRANCA, PSICOLOGA);
+    expect(within(detalhe()).getByRole("link", { name: "Ver cobrança" })).toBeTruthy();
+  });
+
+  it("o administrador e outro psicólogo, mesmo com acesso administrativo, não veem", () => {
+    abrir(COM_COBRANCA, ADMIN);
+    expect(within(detalhe()).queryByRole("link", { name: "Ver cobrança" })).toBeNull();
+  });
+
+  it("outro psicólogo com acesso administrativo não vê", () => {
+    abrir(COM_COBRANCA, { ...PSICOLOGA, id: "00000000-0000-0000-0000-000000000004", acesso_administrativo: true });
+    expect(within(detalhe()).queryByRole("link", { name: "Ver cobrança" })).toBeNull();
+  });
+
+  it("sem cobrança, não há link", () => {
+    abrir({ ...COM_COBRANCA, cobranca_id: null }, SECRETARIA);
+    expect(within(detalhe()).queryByRole("link", { name: "Ver cobrança" })).toBeNull();
   });
 });

@@ -252,3 +252,53 @@ export interface Sessao {
   atualizado_em: string;
   adendos: Adendo[];
 }
+
+export type SituacaoCobranca = "pendente" | "parcial" | "quitada" | "cancelada";
+export type FormaPagamento = "pix" | "dinheiro" | "cartao_debito" | "cartao_credito" | "transferencia";
+export type MotivoCancelamentoCobranca =
+  | "isencao"
+  | "cancelamento_no_prazo"
+  | "cancelamento_pelo_profissional"
+  | "erro_lancamento"
+  | "outro";
+
+/** CobrancaResposta, de app/modulos/financeiro/schemas.py. Valores em texto ("150.00"). */
+export interface Cobranca {
+  id: string;
+  agendamento_id: string;
+  atendimento_inicio: string;
+  status_agendamento: StatusAgendamento;
+  paciente: { id: string; nome: string; nome_social: string | null };
+  psicologo: { id: string; nome: string };
+  valor: string;
+  total_pago: string;
+  /** Zero na cancelada. */
+  saldo: string;
+  situacao: SituacaoCobranca;
+  data_vencimento: string | null;
+  cancelada: boolean;
+  motivo_cancelamento: MotivoCancelamentoCobranca | null;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+/** PagamentoResposta. */
+export interface Pagamento {
+  id: string;
+  cobranca_id: string;
+  valor: string;
+  data_pagamento: string;
+  forma_pagamento: FormaPagamento;
+  registrado_por: string;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+/** Pagamento no detalhe da cobrança, com o nome de quem registrou (F5). */
+export interface PagamentoDetalhado extends Pagamento {
+  registrado_por_nome: string | null;
+}
+
+export interface CobrancaDetalhe extends Cobranca {
+  pagamentos: PagamentoDetalhado[];
+}

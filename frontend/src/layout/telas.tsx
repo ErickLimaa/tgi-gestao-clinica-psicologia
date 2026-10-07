@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import type { SvgIconComponent } from "@mui/icons-material";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import DescriptionIcon from "@mui/icons-material/Description";
+import PaidIcon from "@mui/icons-material/Paid";
 import HomeIcon from "@mui/icons-material/Home";
 import PeopleIcon from "@mui/icons-material/People";
 
@@ -34,6 +35,10 @@ const TelaListaProntuarios = lazy(() =>
 const TelaProntuario = lazy(() =>
   import("../telas/prontuarios/TelaProntuario").then((m) => ({ default: m.TelaProntuario })),
 );
+const TelaFinanceiro = lazy(() =>
+  import("../telas/financeiro/TelaFinanceiro").then((m) => ({ default: m.TelaFinanceiro })),
+);
+const TelaCobranca = lazy(() => import("../telas/financeiro/TelaCobranca").then((m) => ({ default: m.TelaCobranca })));
 const TelaSessao = lazy(() => import("../telas/prontuarios/TelaSessao").then((m) => ({ default: m.TelaSessao })));
 
 export interface Tela extends Permissao {
@@ -96,6 +101,22 @@ export const TELAS: Tela[] = [
     rotulo: "Sessão",
     icone: DescriptionIcon,
     elemento: <TelaSessao />,
+    menu: false,
+  },
+  // Financeiro: secretária e psicólogo; o administrador não acessa (D-E8-2).
+  {
+    caminho: "/financeiro",
+    rotulo: "Financeiro",
+    icone: PaidIcon,
+    elemento: <TelaFinanceiro />,
+    perfis: ["secretaria", "psicologo"],
+  },
+  {
+    caminho: "/financeiro/:id",
+    rotulo: "Cobrança",
+    icone: PaidIcon,
+    elemento: <TelaCobranca />,
+    perfis: ["secretaria", "psicologo"],
     menu: false,
   },
 ];

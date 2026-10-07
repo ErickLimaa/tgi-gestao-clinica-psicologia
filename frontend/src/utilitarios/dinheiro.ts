@@ -61,3 +61,32 @@ export function valorParaApi(texto: string): ConversaoValor {
 export function valorParaCampo(valor: string | null): string {
   return valor === null ? "" : valor.replace(".", ",");
 }
+
+// Somas de dinheiro (DF5-2): o texto da API vira centavos inteiros, por
+// manipulação de texto, e a soma volta a texto. Nenhum valor passa por número
+// decimal; os centavos ficam exatos como inteiros até 2^53, muito acima de
+// qualquer soma do sistema.
+
+/** "150.50" vira 15050; "-0.10" vira -10. */
+export function paraCentavos(valor: string): number {
+  const partes = VALOR.exec(valor.trim());
+  if (!partes) {
+    throw new Error(`Valor em formato inesperado: ${valor}`);
+  }
+  const [, sinal, inteiro, centavos = ""] = partes;
+  const total = Number(inteiro) * 100 + Number(centavos.padEnd(2, "0"));
+  return sinal ? -total : total;
+}
+
+/** 15050 vira "150.50", no formato da API, para o formatarDinheiro. */
+export function deCentavos(centavos: number): string {
+  const sinal = centavos < 0 ? "-" : "";
+  const absoluto = Math.abs(centavos);
+  const resto = absoluto % 100;
+  return `${sinal}${(absoluto - resto) / 100}.${String(resto).padStart(2, "0")}`;
+}
+
+/** Soma valores em texto da API e devolve o total no mesmo formato. */
+export function somarValores(valores: string[]): string {
+  return deCentavos(valores.reduce((total, valor) => total + paraCentavos(valor), 0));
+}

@@ -63,9 +63,15 @@ def _cobranca(linha: Linha) -> dict:
     resposta = {
         chave: valor
         for chave, valor in linha.items()
-        if chave not in ("paciente_id", "paciente_nome", "psicologo_id", "psicologo_nome")
+        if chave
+        not in ("paciente_id", "paciente_nome", "paciente_nome_social", "psicologo_id", "psicologo_nome")
     }
-    resposta["paciente"] = {"id": linha["paciente_id"], "nome": linha["paciente_nome"]}
+    resposta["paciente"] = {
+        "id": linha["paciente_id"],
+        "nome": linha["paciente_nome"],
+        # Nome social, para o nome em destaque da DF2-4 (F5)
+        "nome_social": linha["paciente_nome_social"],
+    }
     resposta["psicologo"] = {"id": linha["psicologo_id"], "nome": linha["psicologo_nome"]}
     return resposta
 

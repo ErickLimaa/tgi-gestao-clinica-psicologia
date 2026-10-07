@@ -140,7 +140,7 @@ commit, como no backend.
 | **F3** (concluída) | Agenda: calendário, criar, editar, recorrência, remarcar arrastando e transições, inclusive a decisão de cobrança com a sugestão; divisão do pacote por tela (`docs/ETAPA_F3.md`; decisões na seção 10) |
 | **F3.1** (concluída) | Ajustes da agenda: novo visual, dias sem grade ocultos e escolha de data e depois de horário livre (`docs/ETAPA_F3_1.md`; decisões na seção 11) |
 | **F4** (concluída) | Prontuário, sessões, adendos, encerramento e reabertura; as cinco sugestões do `SUGESTOES.md`; sessão por inatividade (`docs/ETAPA_F4.md`; decisões na seção 12) |
-| **F5** | Financeiro |
+| **F5** (concluída) | Financeiro: lista com filtros e totais, detalhe da cobrança com pagamentos e ações, atalhos na agenda, no paciente e na tela inicial (`docs/ETAPA_F5.md`; decisões na seção 13) |
 | **F6** | Configuração, horários, integração com o Google, usuários e auditoria |
 | **F7** | Assistente de IA, com menção `@` e aprovação de sugestões |
 
@@ -527,3 +527,46 @@ pelo nome de quem está logado, ou "Outro usuário"; limite absoluto da sessão
   e o texto não se perde.
 - **Pontos em aberto, para decisão do Erick:** salvamento automático do rascunho,
   exportar ou imprimir o prontuário e editor de texto rico.
+
+---
+
+## 13. Decisões da Etapa F5 (financeiro)
+
+Aprovadas pelo Erick em 07/10/2026. Especificação em `docs/ETAPA_F5.md`. Nenhuma
+biblioteca nova. No backend, versão `0.19.0` (ver o `PLANO_BACKEND.md`).
+
+- **DF5-1. Tela "Financeiro" com lista e totais.** Menu para secretária e psicólogo; o
+  administrador não vê. Filtros no estado da tela: período do atendimento (padrão no mês
+  atual, com setas, e a opção "Todo o período"), situação, "Só vencidas", paciente (o
+  campo de busca da F3, incluindo inativos) e, para a secretária, psicólogo. Totais
+  Cobrado, Recebido e Em aberto do que está filtrado, sem as canceladas. Paginação de 25
+  na própria tela.
+- **DF5-2. Somas em centavos inteiros:** `paraCentavos`, `deCentavos` e `somarValores`,
+  em `utilitarios/dinheiro.ts`, por manipulação de texto, sem número decimal.
+- **DF5-3. Detalhe em página própria** (`/financeiro/:id`), com os pagamentos e as ações
+  conforme o perfil e a situação (`permissoesFinanceiro.ts`). Depois de cada ação, o
+  detalhe é lido de novo, e o sucesso vai para o Snackbar.
+- **DF5-4. Atalhos:** "Ver cobrança" no detalhe do agendamento, só para a secretária e o
+  psicólogo do atendimento; "Ver cobranças" no cadastro do paciente, com o filtro pelo
+  estado da navegação; cartão "Cobranças vencidas" na tela inicial, com a quantidade e o
+  valor em aberto, para a secretária e o psicólogo. O link do atendimento no detalhe da
+  cobrança abre a agenda naquele dia, também pelo estado da navegação.
+
+**Decisões da revisão do plano (07/10/2026):** nome social do paciente nas cobranças e
+nome de quem registrou o pagamento no detalhe (backend); "Todo o período", marcado ao
+abrir pelo cartão de vencidas e por "Ver cobranças"; a data do atendimento abre a agenda
+naquele dia; o `CampoBuscaPaciente` ganhou `incluirInativos`, usado só no Financeiro;
+"Ver cobrança" só para a secretária e o psicólogo do atendimento.
+
+**Outros pontos da implementação:**
+
+- "Vencida": vencimento antes de hoje, no fuso da clínica, e situação Pendente ou
+  Parcial, a mesma condição do filtro `vencidas` do backend.
+- O estado da navegação (filtro do paciente, "Só vencidas", dia da agenda) é lido uma vez
+  e retirado do histórico, para o nome do paciente não ficar guardado no navegador.
+- Corrigir pagamento envia só data e forma, e o diálogo explica que valor errado se
+  corrige excluindo e lançando de novo. Alterar valor e vencimento seguem a DF2-5 no 409.
+- As cores das situações e da marca "Vencida" passam no teste de contraste.
+
+**Pontos em aberto, para decisão do Erick:** recibo ou exportação dos pagamentos (por
+exemplo, para o Receita Saúde) e relatório financeiro por período além dos três totais.

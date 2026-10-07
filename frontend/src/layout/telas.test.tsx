@@ -51,10 +51,15 @@ describe("itensDoMenu", () => {
     expect(rotulos(itensDoMenu(ADMIN, LISTA))).not.toContain("interna");
   });
 
-  it("na F4, só o psicólogo vê os prontuários, sem as rotas internas", () => {
-    for (const usuario of [ADMIN, SECRETARIA]) {
-      expect(rotulos(itensDoMenu(usuario, TELAS))).toEqual(["Início", "Agenda", "Pacientes"]);
-    }
-    expect(rotulos(itensDoMenu(PSICOLOGA, TELAS))).toEqual(["Início", "Agenda", "Pacientes", "Prontuários"]);
+  it("na F5, o financeiro é da secretária e do psicólogo, e os prontuários só do psicólogo", () => {
+    expect(rotulos(itensDoMenu(ADMIN, TELAS))).toEqual(["Início", "Agenda", "Pacientes"]);
+    expect(rotulos(itensDoMenu(SECRETARIA, TELAS))).toEqual(["Início", "Agenda", "Pacientes", "Financeiro"]);
+    expect(rotulos(itensDoMenu(PSICOLOGA, TELAS))).toEqual([
+      "Início",
+      "Agenda",
+      "Pacientes",
+      "Prontuários",
+      "Financeiro",
+    ]);
   });
 });

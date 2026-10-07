@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link as LinkDoRoteador, useParams } from "react-router";
+import type { EstadoFinanceiro } from "../financeiro/TelaFinanceiro";
 import {
   Alert,
   Box,
@@ -26,6 +27,7 @@ import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DescriptionIcon from "@mui/icons-material/Description";
 import EditIcon from "@mui/icons-material/Edit";
+import PaidIcon from "@mui/icons-material/Paid";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { desativarPaciente, excluirResponsavel, obterPaciente, reativarPaciente } from "../../api/pacientes";
@@ -188,6 +190,26 @@ export function TelaDetalhePaciente() {
               to={`/pacientes/${id}/prontuario`}
             >
               Prontuário
+            </Button>
+          )}
+          {/* Abre o Financeiro já filtrado pelo paciente, pelo estado da navegação (DF5-4). */}
+          {(usuario?.perfil === "secretaria" || usuario?.perfil === "psicologo") && (
+            <Button
+              variant="outlined"
+              startIcon={<PaidIcon />}
+              component={LinkDoRoteador}
+              to="/financeiro"
+              state={
+                {
+                  paciente: {
+                    id: paciente.id,
+                    nome_completo: paciente.nome_completo,
+                    nome_social: paciente.nome_social,
+                  },
+                } satisfies EstadoFinanceiro
+              }
+            >
+              Ver cobranças
             </Button>
           )}
           <Button variant="outlined" startIcon={<EditIcon />} component={LinkDoRoteador} to={`/pacientes/${id}/editar`}>

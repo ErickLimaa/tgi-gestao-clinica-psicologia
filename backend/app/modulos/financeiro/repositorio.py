@@ -37,6 +37,7 @@ SQL_COBRANCA_COMPLETA = """
     SELECT c.id, c.agendamento_id,
            a.inicio AS atendimento_inicio, a.status AS status_agendamento,
            a.paciente_id, pa.nome_completo AS paciente_nome,
+           pa.nome_social AS paciente_nome_social,
            a.psicologo_id, u.nome AS psicologo_nome,
            c.valor, p.total_pago,
            CASE WHEN c.cancelada THEN 0::numeric(10,2)
@@ -138,11 +139,16 @@ SQL_TOTAL_PAGO = """
      WHERE cobranca_id = %s
 """
 
+# Com o nome de quem registrou, para o detalhe da cobrança (F5). Leitura com
+# JOIN: o nome vem de usuario. LEFT JOIN por segurança, embora o registrado_por
+# seja obrigatório.
 SQL_PAGAMENTOS_DA_COBRANCA = f"""
-    SELECT {COLUNAS_PAGAMENTO}
-      FROM pagamento
-     WHERE cobranca_id = %s
-     ORDER BY data_pagamento, criado_em, id
+    SELECT {", ".join("pg." + coluna for coluna in COLUNAS_PAGAMENTO.split(", "))},
+           u.nome AS registrado_por_nome
+      FROM pagamento pg
+      LEFT JOIN usuario u ON u.id = pg.registrado_por
+     WHERE pg.cobranca_id = %s
+     ORDER BY pg.data_pagamento, pg.criado_em, pg.id
 """
 
 # O psicólogo do atendimento vem junto, para a checagem de permissão
@@ -242,6 +248,7 @@ class RepositorioPagamento(RepositorioBase):
         return self._buscar_um(SQL_TOTAL_PAGO, (cobranca_id,))["total"]
 
     def listar_da_cobranca(self, cobranca_id: str) -> list[Linha]:
+        """Pagamentos da cobrança, com o nome de quem registrou (F5)."""
         return self._buscar_varios(SQL_PAGAMENTOS_DA_COBRANCA, (cobranca_id,))
 
     def buscar_por_id(self, pagamento_id: str) -> Linha | None:

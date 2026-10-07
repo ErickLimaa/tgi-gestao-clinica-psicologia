@@ -155,6 +155,12 @@ class PessoaResumo(BaseModel):
     nome: str
 
 
+class PacienteResumo(PessoaResumo):
+    """O nome é o completo; o social vem à parte, para o destaque da DF2-4 (F5)."""
+
+    nome_social: str | None
+
+
 class PagamentoResposta(BaseModel):
     id: UUID
     cobranca_id: UUID
@@ -171,7 +177,7 @@ class CobrancaResposta(BaseModel):
     agendamento_id: UUID
     atendimento_inicio: datetime
     status_agendamento: str
-    paciente: PessoaResumo
+    paciente: PacienteResumo
     psicologo: PessoaResumo
     valor: Decimal
     total_pago: Decimal
@@ -184,8 +190,14 @@ class CobrancaResposta(BaseModel):
     atualizado_em: datetime
 
 
+class PagamentoDetalhado(PagamentoResposta):
+    """Pagamento no detalhe da cobrança, com o nome de quem registrou (F5)."""
+
+    registrado_por_nome: str | None
+
+
 class CobrancaDetalhe(CobrancaResposta):
-    pagamentos: list[PagamentoResposta]
+    pagamentos: list[PagamentoDetalhado]
 
 
 class SugestaoFalta(BaseModel):

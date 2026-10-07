@@ -535,10 +535,36 @@ def test_situacao_pendente_parcial_quitada_e_cancelada(cliente, conexao, c):
 def test_detalhe_traz_os_dados_do_atendimento(cliente, conexao, c):
     cobranca = cobranca_de(cliente, conexao, c)
     assert cobranca["paciente"] == {"id": str(c.paciente["id"]),
-                                    "nome": c.paciente["nome_completo"]}
+                                    "nome": c.paciente["nome_completo"], "nome_social": None}
     assert cobranca["psicologo"] == {"id": str(c.ana["id"]), "nome": c.ana["nome"]}
     assert cobranca["status_agendamento"] == "realizado"
     assert cobranca["pagamentos"] == []
+
+
+def test_cobranca_traz_o_nome_social_do_paciente(cliente, conexao, c):
+    """F5: o nome social vem na lista e no detalhe, para o destaque da DF2-4."""
+    alex = gravar_paciente(conexao, nome="Alexandre Lima", nome_social="Alex Lima",
+                           valor_sessao_acordado=Decimal("150.00"))
+    cobranca = cobranca_de(cliente, conexao, c, paciente=alex)
+
+    esperado = {"id": str(alex["id"]), "nome": "Alexandre Lima", "nome_social": "Alex Lima"}
+    assert cobranca["paciente"] == esperado
+    da_lista = [item for item in listar(cliente, c.secretaria) if item["id"] == cobranca["id"]]
+    assert da_lista[0]["paciente"] == esperado
+
+
+def test_pagamentos_do_detalhe_trazem_quem_registrou(cliente, conexao, c):
+    """F5: o detalhe mostra o nome de quem registrou; criar e corrigir não mudam."""
+    cobranca = cobranca_de(cliente, conexao, c, "100.00")
+    criado = pagar_ok(cliente, c.secretaria, cobranca["id"], "40.00")
+    pagar_ok(cliente, c.ana, cobranca["id"], "60.00")
+
+    assert "registrado_por_nome" not in criado
+    pagamentos = detalhe(cliente, c.ana, cobranca["id"])["pagamentos"]
+    assert [(p["registrado_por"], p["registrado_por_nome"]) for p in pagamentos] == [
+        (str(c.secretaria["id"]), c.secretaria["nome"]),
+        (str(c.ana["id"]), c.ana["nome"]),
+    ]
 
 
 def test_psicologo_altera_o_valor(cliente, conexao, c):

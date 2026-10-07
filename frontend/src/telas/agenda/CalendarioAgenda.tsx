@@ -37,6 +37,8 @@ interface Props {
   /** Dias da semana escondidos, 0 = domingo (DF3.1-2). */
   ocultos: number[];
   visaoInicial: Visao;
+  /** Data pura em que a agenda abre, como "2026-10-06" (DF5-4). Sem ela, hoje. */
+  dataInicial?: string;
   /** Hora de relógio da clínica. */
   agora: string;
   /** Entre o cabeçalho e a grade, como a legenda. */
@@ -192,6 +194,7 @@ export function CalendarioAgenda({
   faixa,
   ocultos,
   visaoInicial,
+  dataInicial,
   agora,
   legenda,
   aoMudarPeriodo,
@@ -243,6 +246,7 @@ export function CalendarioAgenda({
           timeZone="UTC"
           now={() => dataDoRelogio(agora)}
           initialView={visaoInicial}
+          initialDate={dataInicial}
           headerToolbar={false}
           firstDay={1}
           hiddenDays={ocultos}

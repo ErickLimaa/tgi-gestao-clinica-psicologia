@@ -281,3 +281,28 @@ respondem com o aviso do servidor) e um psicólogo com um atendimento já realiz
 11. **Navegador.** Nas ferramentas do navegador (F12), confira que o Session Storage tem
     só `clinica.token`, o Local Storage no máximo `clinica.email`, e que nada do texto
     clínico aparece no Console nem na barra de endereço.
+
+## Teste manual da F5 (financeiro)
+
+1. **Da agenda ao financeiro.** Como psicólogo, marque um atendimento como realizado (a
+   cobrança é criada) e, no detalhe do agendamento, clique em "Ver cobrança".
+2. **Pagamentos.** Como secretária, abra "Financeiro": a lista abre no mês atual, com os
+   totais Cobrado, Recebido e Em aberto. Abra uma cobrança, registre um pagamento parcial
+   (o valor vem com o saldo) e veja a situação "Parcial". Tente pagar acima do saldo e
+   veja a recusa. Quite e veja "Quitada".
+3. **Correções.** Corrija a forma de um pagamento (o diálogo explica que o valor não muda)
+   e exclua um pagamento: a situação volta.
+4. **Permissões.** Confira que a secretária não vê "Alterar valor" nem "Cancelar
+   cobrança".
+5. **Valor e cancelamento.** Como psicólogo, altere o valor de uma cobrança sem
+   pagamento; tente reduzir abaixo do já pago em outra e veja a recusa; cancele uma
+   cobrança sem pagamento com o motivo "Isenção" (aparece o aviso de definitivo).
+6. **Vencidas.** Mude o vencimento de uma cobrança para ontem: na lista aparece
+   "Vencida", e o cartão "Cobranças vencidas" da tela inicial mostra a quantidade e o
+   valor. O link do cartão abre o Financeiro com "Só vencidas" e "Todo o período".
+7. **Pelo paciente.** No cadastro de um paciente, clique em "Ver cobranças": o Financeiro
+   abre já filtrado por ele, em todo o período.
+8. **Atendimento.** No detalhe de uma cobrança, clique na data do atendimento: a agenda
+   abre naquele dia.
+9. **Navegador.** A barra de endereço só mostra `/financeiro` e o código da cobrança,
+   nunca nome de paciente nem valores.

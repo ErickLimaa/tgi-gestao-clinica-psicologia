@@ -1,5 +1,5 @@
 // Campo de busca de paciente com sugestões, para a agenda e as próximas telas
-// (financeiro e assistente). Busca só os ativos, com a pausa de digitação da
+// (financeiro e assistente). Busca só os ativos (o Financeiro inclui os inativos), com a pausa de digitação da
 // DF2-2, e mostra nome (nome social em destaque) e data de nascimento, para
 // diferenciar homônimos. Nunca mostra o CPF (DF2-3), mesmo na busca por CPF.
 
@@ -26,13 +26,27 @@ interface Props {
   required?: boolean;
   erro?: string;
   disabled?: boolean;
+  /**
+   * Inclui os pacientes inativos na busca. Só no Financeiro (F5): um paciente
+   * desativado pode ter cobranças em aberto. A agenda busca só os ativos.
+   */
+  incluirInativos?: boolean;
 }
 
 function nomePrincipal(paciente: PacienteEscolhido): string {
   return paciente.nome_social ?? paciente.nome_completo;
 }
 
-export function CampoBuscaPaciente({ id, valor, aoMudar, rotulo = "Paciente", required, erro, disabled }: Props) {
+export function CampoBuscaPaciente({
+  id,
+  valor,
+  aoMudar,
+  rotulo = "Paciente",
+  required,
+  erro,
+  disabled,
+  incluirInativos = false,
+}: Props) {
   const [texto, setTexto] = useState("");
   const [opcoes, setOpcoes] = useState<PacienteEscolhido[]>([]);
   const [carregando, setCarregando] = useState(false);
@@ -49,7 +63,7 @@ export function CampoBuscaPaciente({ id, valor, aoMudar, rotulo = "Paciente", re
     const controle = new AbortController();
     setCarregando(true);
     setFalha(null);
-    listarPacientes({ busca, ativo: true }, controle.signal)
+    listarPacientes({ busca, ativo: incluirInativos ? undefined : true }, controle.signal)
       .then((lista) => {
         setOpcoes(
           lista.map(({ id: pacienteId, nome_completo, nome_social, data_nascimento }) => ({
@@ -70,7 +84,7 @@ export function CampoBuscaPaciente({ id, valor, aoMudar, rotulo = "Paciente", re
         setCarregando(false);
       });
     return () => controle.abort();
-  }, [busca, buscando]);
+  }, [busca, buscando, incluirInativos]);
 
   return (
     <Autocomplete
@@ -86,7 +100,13 @@ export function CampoBuscaPaciente({ id, valor, aoMudar, rotulo = "Paciente", re
       loading={carregando}
       disabled={disabled}
       loadingText="Buscando..."
-      noOptionsText={busca ? "Nenhum paciente ativo encontrado." : "Digite o nome ou o CPF do paciente."}
+      noOptionsText={
+        busca
+          ? incluirInativos
+            ? "Nenhum paciente encontrado."
+            : "Nenhum paciente ativo encontrado."
+          : "Digite o nome ou o CPF do paciente."
+      }
       renderOption={({ key, ...props }, paciente) => (
         <Box component="li" key={key} {...props}>
           <Box>

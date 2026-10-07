@@ -6,13 +6,16 @@ import { campo, chamadas, renderizarComRotas, respostaJson, simularApi } from ".
 import { ADULTO, COM_NOME_SOCIAL } from "../testes/pacientes";
 import { CampoBuscaPaciente } from "./CampoBuscaPaciente";
 
-function abrir(resposta = respostaJson(200, [ADULTO, COM_NOME_SOCIAL])) {
+function abrir(resposta = respostaJson(200, [ADULTO, COM_NOME_SOCIAL]), incluirInativos = false) {
   const api = simularApi({ "GET /api/pacientes": resposta });
   const aoMudar = vi.fn();
   renderizarComRotas(
     "/",
     <Routes>
-      <Route path="*" element={<CampoBuscaPaciente id="paciente" valor={null} aoMudar={aoMudar} />} />
+      <Route
+        path="*"
+        element={<CampoBuscaPaciente id="paciente" valor={null} aoMudar={aoMudar} incluirInativos={incluirInativos} />}
+      />
     </Routes>,
   );
   return { api, aoMudar };
@@ -70,5 +73,13 @@ describe("campo de busca de paciente", () => {
     abrir(respostaJson(500, { detalhe: "Não foi possível atender a requisição." }));
     digitarBusca("Mar");
     await waitFor(() => expect(screen.getByText("Não foi possível atender a requisição.")).toBeTruthy());
+  });
+
+  it("com incluirInativos, a busca não filtra por situação (só no Financeiro)", async () => {
+    const { api } = abrir(respostaJson(200, [ADULTO]), true);
+    digitarBusca("Mar");
+
+    await screen.findByRole("option", { name: /Maria Souza/ });
+    expect(chamadas(api)).toEqual(["GET /api/pacientes?busca=Mar"]);
   });
 });

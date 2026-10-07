@@ -3,7 +3,9 @@
 //   secretária e o administrador, de todos os psicólogos;
 // - só para o psicólogo, os atendimentos realizados sem sessão registrada, com
 //   o atalho "Registrar sessão" (DF4-2).
-// Pendências financeiras entram depois da F5.
+// - para a secretária e o psicólogo, as cobranças vencidas (F5, DF5-4): para a
+//   secretária, de todos os psicólogos; para o psicólogo, só as dele (o backend
+//   garante). O administrador não acessa o financeiro e não vê o cartão.
 
 import { useEffect, useState } from "react";
 import { Link as LinkDoRoteador, useNavigate } from "react-router";
@@ -24,6 +26,7 @@ import {
 } from "@mui/material";
 
 import { listarAgendamentos } from "../../api/agenda";
+import { listarCobrancas } from "../../api/financeiro";
 import { criarSessao } from "../../api/clinico";
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import type { AgendamentoListado, Psicologo, Usuario } from "../../api/tipos";
@@ -31,7 +34,9 @@ import { listarPsicologos } from "../../api/usuarios";
 import { useAuth } from "../../auth/ContextoAuth";
 import { ROTULO_PERFIL } from "../../auth/permissoes";
 import { formatarDataHora, formatarHora, hojeNaClinica } from "../../utilitarios/datas";
+import { formatarDinheiro, somarValores } from "../../utilitarios/dinheiro";
 import { doRelogio, somarMinutos } from "../../utilitarios/relogio";
+import type { EstadoFinanceiro } from "../financeiro/TelaFinanceiro";
 import { ChipSituacaoAgendamento } from "../agenda/ChipSituacaoAgendamento";
 import { NomePaciente } from "../pacientes/NomePaciente";
 
@@ -116,6 +121,52 @@ function AtendimentosDeHoje({ usuario }: { usuario: Usuario }) {
             </TableBody>
           </Table>
         </TableContainer>
+      )}
+    </Paper>
+  );
+}
+
+function CobrancasVencidas() {
+  const [resumo, setResumo] = useState<{ quantidade: number; emAberto: string } | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controle = new AbortController();
+    listarCobrancas({ vencidas: true }, controle.signal)
+      .then((lista) =>
+        // Em aberto somado em centavos inteiros (DF5-2)
+        setResumo({ quantidade: lista.length, emAberto: somarValores(lista.map((item) => item.saldo)) }),
+      )
+      .catch((falha) => !controle.signal.aborted && setErro(comoErro(falha)));
+    return () => controle.abort();
+  }, []);
+
+  return (
+    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }} role="region" aria-label="Cobranças vencidas">
+      <Typography variant="h6" component="h2" gutterBottom>
+        Cobranças vencidas
+      </Typography>
+      {erro && <Alert severity="error">{erro}</Alert>}
+      {resumo === null && !erro && <CircularProgress size={24} aria-label="Carregando as cobranças vencidas" />}
+      {resumo !== null && resumo.quantidade === 0 && (
+        <Typography color="text.secondary">Nenhuma cobrança vencida.</Typography>
+      )}
+      {resumo !== null && resumo.quantidade > 0 && (
+        <>
+          <Typography>
+            {resumo.quantidade === 1 ? "1 cobrança vencida" : `${resumo.quantidade} cobranças vencidas`}, com{" "}
+            <strong>{formatarDinheiro(resumo.emAberto)}</strong> em aberto.
+          </Typography>
+          <Link
+            component={LinkDoRoteador}
+            to="/financeiro"
+            state={{ soVencidas: true } satisfies EstadoFinanceiro}
+            underline="hover"
+            sx={{ display: "inline-block", mt: 1 }}
+          >
+            Ver as cobranças vencidas
+          </Link>
+        </>
       )}
     </Paper>
   );
@@ -210,6 +261,7 @@ export function TelaInicio() {
       </Typography>
       <Stack spacing={3} sx={{ maxWidth: 1000 }}>
         <AtendimentosDeHoje usuario={usuario} />
+        {(usuario.perfil === "secretaria" || usuario.perfil === "psicologo") && <CobrancasVencidas />}
         {usuario.perfil === "psicologo" && <RealizadosSemSessao />}
       </Stack>
     </>

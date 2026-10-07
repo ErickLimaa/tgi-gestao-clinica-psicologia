@@ -4,6 +4,7 @@
 // ficam só no estado da tela, nunca no endereço.
 
 import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import {
   Alert,
   Box,
@@ -41,6 +42,17 @@ import { gereQualquerAgenda, podeEscreverNaAgenda } from "./permissoesAgenda";
 import type { ResultadoOperacao } from "./resultado";
 import { AVISO_GOOGLE, comoErroApi, falhouNoGoogle } from "./resultado";
 
+/**
+ * Estado da navegação para abrir a agenda num dia, como pelo link do
+ * atendimento no detalhe da cobrança (DF5-4). Lido uma vez e retirado do
+ * histórico; nunca vai para o endereço.
+ */
+export interface EstadoAgenda {
+  /** Data pura, como "2026-10-06". */
+  data: string;
+  psicologoId: string;
+}
+
 export const AVISO_SEM_GRADE = "Este psicólogo não tem horários de atendimento cadastrados.";
 
 interface Periodo {
@@ -58,11 +70,27 @@ function Agenda({ usuario }: { usuario: Usuario }) {
   const tema = useTheme();
   const estreita = useMediaQuery(tema.breakpoints.down("sm"));
   // Decidida ao abrir a tela: em tela estreita, começa no dia.
-  const [visaoInicial] = useState<Visao>(() => (estreita ? "timeGridDay" : "timeGridWeek"));
+  const local = useLocation();
+  const navegar = useNavigate();
+  const [pedido] = useState(() => (local.state as EstadoAgenda | null) ?? null);
+  // Pedida uma data, abre naquele dia; senão, em tela estreita, no dia.
+  const [visaoInicial] = useState<Visao>(() => (pedido || estreita ? "timeGridDay" : "timeGridWeek"));
   const gere = gereQualquerAgenda(usuario);
 
   const [psicologos, setPsicologos] = useState<Psicologo[]>([]);
-  const [psicologoId, setPsicologoId] = useState(usuario.perfil === "psicologo" ? usuario.id : "");
+  const [psicologoId, setPsicologoId] = useState(() => {
+    if (pedido && (gere || pedido.psicologoId === usuario.id)) {
+      return pedido.psicologoId;
+    }
+    return usuario.perfil === "psicologo" ? usuario.id : "";
+  });
+
+  // O pedido sai do histórico assim que é lido.
+  useEffect(() => {
+    if (local.state) {
+      navegar(local.pathname, { replace: true, state: null });
+    }
+  }, [local.state, local.pathname, navegar]);
   const [horarios, setHorarios] = useState<HorarioAtendimento[] | null>(null);
   const [periodo, setPeriodo] = useState<Periodo | null>(null);
   const [agendamentos, setAgendamentos] = useState<AgendamentoListado[]>([]);
@@ -246,6 +274,7 @@ function Agenda({ usuario }: { usuario: Usuario }) {
           ocultos={ocultos}
           legenda={<LegendaStatus mostrarCancelados={mostrarCancelados} />}
           visaoInicial={visaoInicial}
+          dataInicial={pedido?.data}
           agora={agora}
           aoMudarPeriodo={mudarPeriodo}
           aoSelecionar={(inicio) => {

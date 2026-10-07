@@ -53,7 +53,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   (recuperação de senha), a `0.15.0`. A F3 (agenda no frontend), que acrescentou
   ao backend o nome do paciente na listagem e a lista de psicólogos, a `0.16.0`, e a
   F3.1 (ajustes da agenda), com a rota de horários livres, a `0.17.0`, e a F4
-  (prontuário, sessão e sessão por inatividade), a `0.18.0`.
+  (prontuário, sessão e sessão por inatividade), a `0.18.0`, e a F5 (financeiro), a
+  `0.19.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -533,6 +534,14 @@ A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/202
   ainda sem sessão; para os outros perfis, nada.
 - **`paciente_nome_social`** na lista de prontuários (`GET /api/prontuarios`), para o
   nome em destaque da DF2-4.
+
+### Decisões da F5 no backend (financeiro)
+
+- **Nome social nas cobranças:** o `paciente` das respostas de cobrança traz `id`, `nome` (o completo)
+  e `nome_social`, para o destaque da DF2-4.
+- **Quem registrou o pagamento:** no detalhe da cobrança, cada pagamento traz o
+  `registrado_por_nome` (`PagamentoDetalhado`). As respostas de criar e corrigir pagamento
+  continuam sem ele; a tela relê o detalhe depois de cada ação.
 
 ### Decisões da F3 no backend (agenda no frontend)
 

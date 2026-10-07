@@ -7,6 +7,9 @@ import {
   MENSAGEM_VALOR_MAXIMO,
   MENSAGEM_VALOR_NEGATIVO,
   MENSAGEM_VALOR_PONTO,
+  deCentavos,
+  paraCentavos,
+  somarValores,
   valorParaApi,
   valorParaCampo,
 } from "./dinheiro";
@@ -108,5 +111,40 @@ describe("valorParaCampo", () => {
 
   it("o texto do campo volta igual para a API", () => {
     expect(valorParaApi(valorParaCampo("1234.56"))).toEqual({ ok: true, valor: "1234.56" });
+  });
+});
+
+describe("somas em centavos inteiros (DF5-2)", () => {
+  it("o texto da API vira centavos inteiros e volta igual", () => {
+    expect(paraCentavos("150.50")).toBe(15050);
+    expect(paraCentavos("150.5")).toBe(15050);
+    expect(paraCentavos("150")).toBe(15000);
+    expect(paraCentavos("0.01")).toBe(1);
+    expect(paraCentavos("-0.10")).toBe(-10);
+    expect(deCentavos(15050)).toBe("150.50");
+    expect(deCentavos(5)).toBe("0.05");
+    expect(deCentavos(0)).toBe("0.00");
+    expect(deCentavos(-10)).toBe("-0.10");
+  });
+
+  it("0,10 + 0,20 dá 0,30 exato", () => {
+    // Em ponto flutuante, 0.1 + 0.2 dá 0.30000000000000004.
+    expect(somarValores(["0.10", "0.20"])).toBe("0.30");
+    expect(formatarDinheiro(somarValores(["0.10", "0.20"]))).toBe("R$ 0,30");
+  });
+
+  it("somas grandes continuam exatas", () => {
+    const muitos = Array.from({ length: 1000 }, () => "99999999.99");
+    expect(somarValores(muitos)).toBe("99999999990.00");
+    expect(formatarDinheiro(somarValores(["99999999.99", "0.01"]))).toBe("R$ 100.000.000,00");
+  });
+
+  it("valor zero e lista vazia", () => {
+    expect(somarValores(["0.00", "0"])).toBe("0.00");
+    expect(somarValores([])).toBe("0.00");
+  });
+
+  it("recusa texto que não é valor", () => {
+    expect(() => paraCentavos("1,50")).toThrow();
   });
 });

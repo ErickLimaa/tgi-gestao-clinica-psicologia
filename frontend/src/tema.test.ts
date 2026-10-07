@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MARCA } from "./marca";
 import { CORES_SITUACAO, FUNDO_HOJE, LEGENDA, TEXTO_CARTAO } from "./telas/agenda/status";
+import { CORES_SITUACAO_COBRANCA, CORES_VENCIDA } from "./telas/financeiro/situacao";
 import { tema } from "./tema";
 
 // Contraste do WCAG 2.1: (L1 + 0,05) / (L2 + 0,05), com a luminância relativa.
@@ -65,5 +66,15 @@ describe("cores da agenda (DF3-10 e DF3.1-1)", () => {
 
   it("o status escrito na própria cor não passaria sobre o fundo claro, e por isso o texto é escuro", () => {
     expect(contraste(CORES_SITUACAO.agendado.fundo, CORES_SITUACAO.agendado.claro)).toBeLessThan(4.5);
+  });
+});
+
+describe("cores do financeiro (F5)", () => {
+  it.each(Object.entries(CORES_SITUACAO_COBRANCA))("o rótulo de %s passa dos 4,5:1", (_, cores) => {
+    expect(contraste(cores.texto, cores.fundo)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("a marca Vencida passa dos 4,5:1", () => {
+    expect(contraste(CORES_VENCIDA.texto, CORES_VENCIDA.fundo)).toBeGreaterThanOrEqual(4.5);
   });
 });
