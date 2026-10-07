@@ -1,7 +1,7 @@
 // Escolha de data e depois de horário livre (DF3.1-3). À esquerda, o
 // calendário do mês, com dias passados e sem grade desativados; à direita, os
 // inícios em :00 e :30 em que a sessão inteira cabe num intervalo livre, por
-// turno. "alterar" muda o fim (e a duração em uso); "Outro horário" aceita um
+// turno. "Alterar" muda o fim (e a duração em uso); "Outro horário" aceita um
 // início exato, fora dos botões. Tudo em hora de relógio da clínica (DF3-1).
 // O backend continua conferindo grade e sobreposição.
 

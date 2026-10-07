@@ -25,7 +25,8 @@ PADROES = {
     "DATABASE_URL": "",
     "DB_SCHEMA": "",
     "JWT_SEGREDO": "",
-    "JWT_EXPIRACAO_MINUTOS": "60",
+    "JWT_EXPIRACAO_MINUTOS": "30",
+    "JWT_LIMITE_SESSAO_HORAS": "12",
     "VALIDAR_DIGITO_CPF": "false",
     "GOOGLE_CLIENT_ID": "",
     "GOOGLE_CLIENT_SECRET": "",
@@ -76,7 +77,12 @@ class Config:
     database_url: str
     db_schema: str
     jwt_segredo: str
+    # Validade do token e tempo de inatividade (DF4-6, revisão da D2): o token é
+    # renovado enquanto há uso, e um token esquecido morre nesse prazo.
     jwt_expiracao_minutos: int
+    # Limite absoluto da sessão, contado do login: depois dele, a renovação é
+    # recusada e é preciso entrar de novo, mesmo com uso contínuo.
+    jwt_limite_sessao_horas: int = 12
     # Liga a conferência do dígito verificador do CPF (D-E5-4). Desligada, vale
     # só a regra do banco, de 11 dígitos, o que permite usar CPFs inventados.
     validar_digito_cpf: bool = False
@@ -202,6 +208,21 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
             f"JWT_EXPIRACAO_MINUTOS inválido: {texto_expiracao!r}. Use um número maior que zero."
         )
 
+    texto_limite = _texto(variaveis, "JWT_LIMITE_SESSAO_HORAS")
+    try:
+        jwt_limite_sessao_horas = int(texto_limite)
+    except ValueError:
+        jwt_limite_sessao_horas = 0
+    if jwt_limite_sessao_horas <= 0:
+        raise ValueError(
+            f"JWT_LIMITE_SESSAO_HORAS inválido: {texto_limite!r}. Use um número maior que zero."
+        )
+    if jwt_limite_sessao_horas * 60 < jwt_expiracao_minutos:
+        raise ValueError(
+            "JWT_LIMITE_SESSAO_HORAS não pode ser menor que a validade do token "
+            "(JWT_EXPIRACAO_MINUTOS)."
+        )
+
     texto_cpf = _texto(variaveis, "VALIDAR_DIGITO_CPF").lower()
     if texto_cpf not in ("true", "false"):
         raise ValueError(f"VALIDAR_DIGITO_CPF inválido: {texto_cpf!r}. Use true ou false.")
@@ -239,6 +260,7 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
         db_schema=db_schema,
         jwt_segredo=jwt_segredo,
         jwt_expiracao_minutos=jwt_expiracao_minutos,
+        jwt_limite_sessao_horas=jwt_limite_sessao_horas,
         validar_digito_cpf=texto_cpf == "true",
         google_client_id=_texto(variaveis, "GOOGLE_CLIENT_ID"),
         google_client_secret=_texto(variaveis, "GOOGLE_CLIENT_SECRET"),

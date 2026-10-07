@@ -54,9 +54,10 @@ SQL_PRONTUARIO_POR_PACIENTE_COMPARTILHADO = (
 )
 
 # Sem conteúdo clínico: o nome do paciente é dado cadastral
+# O nome social vem para a lista mostrar o nome em destaque, como na DF2-4 (F4).
 SQL_LISTAR_DO_PSICOLOGO = """
-    SELECT p.id, p.paciente_id, pa.nome_completo AS paciente_nome, p.situacao,
-           p.data_abertura
+    SELECT p.id, p.paciente_id, pa.nome_completo AS paciente_nome,
+           pa.nome_social AS paciente_nome_social, p.situacao, p.data_abertura
       FROM prontuario p
       JOIN paciente pa ON pa.id = p.paciente_id
      WHERE p.psicologo_responsavel_id = %s

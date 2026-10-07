@@ -5,6 +5,7 @@ import {
   ADMIN,
   PSICOLOGA,
   renderizarApp,
+  respostaDeLogin,
   respostaJson,
   simularApi,
 } from "../testes/auxiliares";
@@ -16,6 +17,7 @@ const LOGIN_ADMIN = {
   token: "token-do-admin",
   tipo: "Bearer",
   expira_em: "2026-10-05T15:00:00-03:00",
+  validade_segundos: 1800,
   usuario: ADMIN,
 };
 
@@ -68,14 +70,14 @@ describe("login", () => {
 
   it("com token, abrir o login leva à tela inicial", async () => {
     sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
-    simularApi({ "GET /api/usuarios/eu": respostaJson(200, PSICOLOGA) });
+    simularApi({ "POST /api/auth/renovar": () => respostaDeLogin(PSICOLOGA) });
     renderizarApp("/login");
     expect(await screen.findByText("Olá, Paula Psicóloga.")).toBeTruthy();
   });
 
   it("401 numa tela interna leva ao login com a mensagem de sessão expirada", async () => {
     sessionStorage.setItem(CHAVE_TOKEN, "token-vencido");
-    simularApi({ "GET /api/usuarios/eu": respostaJson(401, { detalhe: "Token inválido ou expirado." }) });
+    simularApi({ "POST /api/auth/renovar": respostaJson(401, { detalhe: "Token inválido ou expirado." }) });
     renderizarApp("/");
     expect(await screen.findByText("Sua sessão expirou. Entre novamente.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Entrar" })).toBeTruthy();
@@ -84,7 +86,7 @@ describe("login", () => {
 
   it("sair apaga o token e volta ao login", async () => {
     sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
-    simularApi({ "GET /api/usuarios/eu": respostaJson(200, PSICOLOGA) });
+    simularApi({ "POST /api/auth/renovar": () => respostaDeLogin(PSICOLOGA) });
     renderizarApp("/");
     fireEvent.click(await screen.findByRole("button", { name: "Sair" }));
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeTruthy();
@@ -93,7 +95,7 @@ describe("login", () => {
 
   it("depois de entrar, a barra mostra o nome e o menu mostra a tela inicial", async () => {
     sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
-    simularApi({ "GET /api/usuarios/eu": respostaJson(200, PSICOLOGA) });
+    simularApi({ "POST /api/auth/renovar": () => respostaDeLogin(PSICOLOGA) });
     renderizarApp("/");
     const menu = await screen.findByRole("navigation", { name: "Menu principal" });
     expect(within(menu).getByRole("link", { name: "Início" })).toBeTruthy();

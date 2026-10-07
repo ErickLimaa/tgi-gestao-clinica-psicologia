@@ -294,3 +294,27 @@ describe("visual da agenda (DF3.1-1 e DF3.1-2)", () => {
     expect(within(legenda).getByText("Cancelado")).toBeTruthy();
   });
 });
+
+describe("balão dos eventos (DF4-5, item 3)", () => {
+  it("mostra nome completo, horário, modalidade e status ao passar o mouse e pelo foco", async () => {
+    abrirAgenda(SECRETARIA, [
+      agendamento({ paciente_nome_social: "Alex Lima", paciente_nome_completo: "Alexandre Lima", modalidade: "online" }),
+    ]);
+    const item = await evento(/^Alex Lima/);
+
+    fireEvent.mouseEnter(item);
+    const balao = await screen.findByRole("tooltip");
+    expect(balao.textContent).toContain("Alex Lima");
+    expect(balao.textContent).toContain("Alexandre Lima");
+    expect(balao.textContent).toContain("07/10/2026 14:00 às 15:00");
+    expect(balao.textContent).toContain("Online · Agendado");
+    fireEvent.mouseLeave(item);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+    // Pelo teclado: o evento recebe o foco, e o balão abre
+    fireEvent.focus(item);
+    expect(await screen.findByRole("tooltip")).toBeTruthy();
+    fireEvent.blur(item);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  });
+});

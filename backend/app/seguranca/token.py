@@ -1,9 +1,17 @@
 """Criação e leitura do token de acesso (JWT, HS256).
 
 O token leva só o identificador do usuário (``sub``), o momento de emissão
-(``iat``) e o de expiração (``exp``). Perfil, nome e e-mail ficam de fora de
-propósito: o backend relê o usuário no banco a cada requisição, e assim uma
-mudança de permissão ou uma desativação valem na hora.
+(``iat``), o de expiração (``exp``) e o do login original (``auth_time``, o
+nome padrão desse campo). Perfil, nome e e-mail ficam de fora de propósito: o
+backend relê o usuário no banco a cada requisição, e assim uma mudança de
+permissão ou uma desativação valem na hora.
+
+Validade e renovação (DF4-6, revisão da D2): o token vale
+JWT_EXPIRACAO_MINUTOS, que é também o tempo de inatividade, e o frontend o
+renova enquanto há uso (POST /api/auth/renovar). O token renovado carrega o
+``auth_time`` do login original, e nenhum token vale além de
+JWT_LIMITE_SESSAO_HORAS contadas dele: a validade é cortada nesse limite, e
+depois dele é preciso entrar de novo.
 
 O mesmo segredo assina o ``state`` do OAuth do Google (Etapa 10), que leva uma
 ``finalidade`` fixa e vale 10 minutos. As duas leituras se excluem: o token de
@@ -37,6 +45,7 @@ from app.erros import Conflito, NaoAutenticado, RegraViolada
 ALGORITMO = "HS256"
 
 MENSAGEM_TOKEN_INVALIDO = "Sua sessão expirou ou não é válida. Entre novamente."
+MENSAGEM_LIMITE_DA_SESSAO = "Sua sessão chegou ao tempo máximo. Entre novamente."
 
 FINALIDADE_GOOGLE_OAUTH = "google_oauth"
 MINUTOS_STATE = 10
@@ -63,27 +72,47 @@ MENSAGEM_REDEFINICAO_INVALIDA = "O link de redefinição é inválido ou expirou
 TAMANHO_IMPRESSAO = 16
 
 
+def fim_da_sessao(login_em: datetime, *, horas: int | None = None) -> datetime:
+    """Momento em que a sessão iniciada em ``login_em`` deixa de poder ser renovada."""
+    horas = horas if horas is not None else config.jwt_limite_sessao_horas
+    return login_em + timedelta(hours=horas)
+
+
 def criar_token(
     usuario_id: str,
     *,
     segredo: str | None = None,
     minutos: int | None = None,
     agora: datetime | None = None,
+    login_em: datetime | None = None,
+    limite_horas: int | None = None,
 ) -> tuple[str, datetime]:
-    """Gera o token e devolve junto o momento em que ele expira."""
+    """Gera o token e devolve junto o momento em que ele expira.
+
+    Sem ``login_em``, é um login novo, e a sessão começa agora. Na renovação,
+    ``login_em`` é o do token anterior, e a validade nunca passa do limite
+    absoluto da sessão.
+    """
     agora = agora or datetime.now(timezone.utc)
+    login_em = login_em or agora
     minutos = minutos if minutos is not None else config.jwt_expiracao_minutos
-    expira_em = agora + timedelta(minutes=minutos)
-    conteudo = {"sub": str(usuario_id), "iat": agora, "exp": expira_em}
+    expira_em = min(agora + timedelta(minutes=minutos), fim_da_sessao(login_em, horas=limite_horas))
+    conteudo = {
+        "sub": str(usuario_id),
+        "iat": agora,
+        "exp": expira_em,
+        # O PyJWT converte só exp, iat e nbf; o auth_time vai em segundos.
+        "auth_time": int(login_em.timestamp()),
+    }
     token = jwt.encode(conteudo, segredo or config.jwt_segredo, algorithm=ALGORITMO)
     return token, expira_em
 
 
-def ler_token(token: str, *, segredo: str | None = None) -> str:
-    """Valida o token e devolve o identificador do usuário.
+def _ler_login(token: str, segredo: str | None) -> tuple[str, datetime]:
+    """Valida o token de login e devolve (usuario_id, login_em).
 
-    Token vencido, adulterado, assinado com outra chave ou sem os campos
-    esperados resulta em NaoAutenticado.
+    Token vencido, adulterado, assinado com outra chave, sem os campos
+    esperados ou de outra finalidade resulta em NaoAutenticado.
     """
     try:
         conteudo = jwt.decode(
@@ -95,9 +124,32 @@ def ler_token(token: str, *, segredo: str | None = None) -> str:
         if "finalidade" in conteudo:
             # Token de outra finalidade, como o state do Google: não é login
             raise ValueError("token com finalidade")
-        return str(uuid.UUID(conteudo["sub"]))
-    except (jwt.PyJWTError, ValueError, TypeError) as erro:
+        usuario_id = str(uuid.UUID(conteudo["sub"]))
+        # Token emitido antes da DF4-6, sem auth_time: o login é a emissão.
+        segundos = int(conteudo.get("auth_time", conteudo["iat"]))
+        login_em = datetime.fromtimestamp(segundos, timezone.utc)
+        return usuario_id, login_em
+    except (jwt.PyJWTError, ValueError, TypeError, OverflowError, OSError) as erro:
         raise NaoAutenticado(MENSAGEM_TOKEN_INVALIDO) from erro
+
+
+def ler_token(token: str, *, segredo: str | None = None) -> str:
+    """Valida o token e devolve o identificador do usuário."""
+    return _ler_login(token, segredo)[0]
+
+
+def ler_token_para_renovar(
+    token: str, *, segredo: str | None = None, agora: datetime | None = None
+) -> tuple[str, datetime]:
+    """Valida o token de login para a renovação e devolve (usuario_id, login_em).
+
+    Além das recusas do ler_token, recusa a sessão que chegou ao limite
+    absoluto, contado do login original.
+    """
+    usuario_id, login_em = _ler_login(token, segredo)
+    if (agora or datetime.now(timezone.utc)) >= fim_da_sessao(login_em):
+        raise NaoAutenticado(MENSAGEM_LIMITE_DA_SESSAO)
+    return usuario_id, login_em
 
 
 def criar_state(

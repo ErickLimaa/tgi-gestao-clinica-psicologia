@@ -224,6 +224,9 @@ class AgendamentoListado(AgendamentoResposta):
 
     paciente_nome_completo: str
     paciente_nome_social: str | None
+    # Id da sessão do atendimento, só para o psicólogo do agendamento (F4). Para
+    # os outros perfis, e quando não há sessão, vem nulo. Nunca conteúdo clínico.
+    sessao_id: UUID | None
 
 
 class IntervaloLivre(BaseModel):

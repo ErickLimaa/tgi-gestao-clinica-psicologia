@@ -4,6 +4,10 @@ E-mail inexistente, senha errada e usuário inativo recebem a mesma resposta,
 para não confirmar quem tem conta no sistema. O sucesso grava ``login`` e a
 falha grava ``login_falho`` na auditoria.
 
+A renovação do token (DF4-6) não grava auditoria: é a continuação da mesma
+sessão, já registrada no ``login``. Gravar a cada renovação encheria o log
+sem informação nova.
+
 O pedido de recuperação segue a mesma ideia: a resposta é idêntica para
 e-mail cadastrado, não cadastrado e de usuário inativo, e o envio acontece
 depois da resposta. A redefinição grava ``editar`` / ``usuario``, com o
@@ -14,6 +18,7 @@ from __future__ import annotations
 
 import hmac
 import uuid
+from datetime import datetime, timezone
 
 from app import config as modulo_config
 from app.base.repositorio import Linha
@@ -26,6 +31,7 @@ from app.seguranca.token import (
     criar_token,
     criar_token_redefinicao,
     impressao_do_hash,
+    ler_token_para_renovar,
     ler_token_redefinicao,
 )
 
@@ -81,13 +87,21 @@ class ServicoAutenticacao(ServicoBase):
 
         self.registrar_auditoria("login", ENTIDADE, usuario_id, usuario_id=usuario_id)
 
-        token, expira_em = criar_token(usuario_id)
-        return {
-            "token": token,
-            "tipo": "Bearer",
-            "expira_em": expira_em,
-            "usuario": _sem_hash(registro),
-        }
+        return _resposta_de_login(usuario_id, registro)
+
+    def renovar(self, token: str) -> dict:
+        """Novo token para quem continua usando o sistema (DF4-6).
+
+        O usuário já foi conferido pelo usuario_atual (token válido, sem
+        finalidade, usuário ativo). Aqui se confere o limite absoluto da sessão,
+        e o token novo carrega a hora do login original. Sem auditoria.
+        """
+        usuario = self.exigir_autenticacao()
+        usuario_id, login_em = ler_token_para_renovar(token)
+        registro = self.repositorio.buscar_por_id(usuario_id)
+        if registro is None or usuario_id != usuario.id:
+            raise NaoAutenticado(MENSAGEM_LOGIN_INVALIDO)
+        return _resposta_de_login(usuario_id, registro, login_em=login_em)
 
     def pedir_redefinicao(self, email: str) -> tuple[str | None, str]:
         """Prepara o link de redefinição. Devolve (destinatario, token).
@@ -157,3 +171,23 @@ class ServicoAutenticacao(ServicoBase):
 
 def _sem_hash(registro: Linha) -> Linha:
     return {campo: registro[campo] for campo in _CAMPOS_PUBLICOS}
+
+
+def _resposta_de_login(
+    usuario_id: str, registro: Linha, *, login_em: datetime | None = None
+) -> dict:
+    """Token, validade e dados do usuário, no formato do login e da renovação.
+
+    validade_segundos é a duração do token contada de agora: o frontend a usa a
+    partir do momento em que recebe a resposta, sem depender do relógio do
+    computador para ler o expira_em.
+    """
+    agora = datetime.now(timezone.utc)
+    token, expira_em = criar_token(usuario_id, agora=agora, login_em=login_em)
+    return {
+        "token": token,
+        "tipo": "Bearer",
+        "expira_em": expira_em,
+        "validade_segundos": max(0, int((expira_em - agora).total_seconds())),
+        "usuario": _sem_hash(registro),
+    }

@@ -37,6 +37,7 @@ export function agendamento(dados: Partial<AgendamentoListado> = {}): Agendament
     google: null,
     paciente_nome_completo: "Maria Souza",
     paciente_nome_social: null,
+    sessao_id: null,
     ...dados,
   };
 }

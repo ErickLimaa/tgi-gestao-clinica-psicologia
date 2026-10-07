@@ -89,17 +89,21 @@ def listar(
     status: Status | None = None,
     de: datetime | None = None,
     ate: datetime | None = None,
+    sem_sessao: bool = False,
     usuario: UsuarioLogado = Depends(usuario_atual),
 ):
     """Lista por início. O período é semiaberto: início a partir de `de` e antes de `ate`.
     Data e hora sem fuso são lidas no fuso da clínica. Cada item traz o nome completo
-    e o nome social do paciente (DF3-6)."""
+    e o nome social do paciente (DF3-6) e o `sessao_id`, só para o psicólogo do
+    agendamento (nulo para os outros). `sem_sessao=true` traz só os agendamentos do
+    psicólogo logado que ainda não têm sessão."""
     return _servico(conexao, usuario, request).listar(
         psicologo_id=str(psicologo_id) if psicologo_id else None,
         paciente_id=str(paciente_id) if paciente_id else None,
         status=status,
         de=de,
         ate=ate,
+        sem_sessao=sem_sessao,
     )
 
 

@@ -110,6 +110,8 @@ class ProntuarioResumo(BaseModel):
     id: UUID
     paciente_id: UUID
     paciente_nome: str
+    # Nome social, para a lista mostrar o nome em destaque (DF2-4, F4).
+    paciente_nome_social: str | None
     situacao: SituacaoProntuario
     data_abertura: date
 

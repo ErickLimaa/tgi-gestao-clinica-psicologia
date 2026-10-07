@@ -40,6 +40,13 @@ def ip_da_requisicao(request: Request) -> str | None:
         return None
 
 
+def credenciais_bearer(
+    credenciais: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),
+) -> HTTPAuthorizationCredentials | None:
+    """O token do cabeçalho, para a renovação (DF4-6), que precisa dele inteiro."""
+    return credenciais
+
+
 def usuario_atual(
     conexao: Conexao,
     credenciais: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),

@@ -20,6 +20,8 @@ export interface LoginResposta {
   token: string;
   tipo: string;
   expira_em: string;
+  /** Duração do token a partir da resposta (DF4-6), sem depender do relógio do computador. */
+  validade_segundos: number;
   usuario: Usuario;
 }
 
@@ -128,6 +130,8 @@ export interface Agendamento {
 export interface AgendamentoListado extends Agendamento {
   paciente_nome_completo: string;
   paciente_nome_social: string | null;
+  /** Só para o psicólogo do agendamento; nulo para os outros e sem sessão (F4). */
+  sessao_id: string | null;
 }
 
 /** Item de "ocorrencias" na série recusada (D-E6-6). */
@@ -179,4 +183,72 @@ export interface SugestaoCobranca {
 export interface IntervaloLivre {
   inicio: string;
   fim: string;
+}
+
+export type SituacaoProntuario = "em_acompanhamento" | "encerrado";
+export type SituacaoSessao = "rascunho" | "finalizado";
+export type MotivoEncerramento = "alta" | "encaminhamento" | "desistencia" | "outro";
+
+/** ProntuarioResumo, de GET /api/prontuarios: sem conteúdo clínico. */
+export interface ProntuarioResumo {
+  id: string;
+  paciente_id: string;
+  paciente_nome: string;
+  paciente_nome_social: string | null;
+  situacao: SituacaoProntuario;
+  data_abertura: string;
+}
+
+export interface SessaoResumo {
+  id: string;
+  agendamento_id: string;
+  data_atendimento: string;
+  situacao_registro: SituacaoSessao;
+  finalizado_em: string | null;
+}
+
+export interface Encerramento {
+  id: string;
+  data_encerramento: string;
+  motivo: MotivoEncerramento;
+  observacoes: string | null;
+  registrado_por: string;
+  criado_em: string;
+}
+
+/** ProntuarioDetalhe: conteúdo clínico. Nunca vai para console, endereço ou armazenamento. */
+export interface Prontuario {
+  id: string;
+  paciente_id: string;
+  psicologo_responsavel_id: string;
+  data_abertura: string;
+  situacao: SituacaoProntuario;
+  demanda_inicial: string | null;
+  objetivos_trabalho: string | null;
+  criado_em: string;
+  atualizado_em: string;
+  encerramentos: Encerramento[];
+  sessoes: SessaoResumo[];
+}
+
+export interface Adendo {
+  id: string;
+  sessao_id: string;
+  texto: string;
+  autor_id: string;
+  criado_em: string;
+}
+
+/** SessaoDetalhe: conteúdo clínico. */
+export interface Sessao {
+  id: string;
+  agendamento_id: string;
+  situacao_registro: SituacaoSessao;
+  anotacoes_topicos: string | null;
+  registro_evolucao: string | null;
+  finalizado_por: string | null;
+  finalizado_em: string | null;
+  criado_em: string;
+  atualizado_em: string;
+  adendos: Adendo[];
 }

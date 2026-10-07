@@ -52,7 +52,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   a `0.12.0`, a Etapa 8, a `0.13.0`, a Etapa 11, a `0.14.0`, e a etapa RS
   (recuperação de senha), a `0.15.0`. A F3 (agenda no frontend), que acrescentou
   ao backend o nome do paciente na listagem e a lista de psicólogos, a `0.16.0`, e a
-  F3.1 (ajustes da agenda), com a rota de horários livres, a `0.17.0`.
+  F3.1 (ajustes da agenda), com a rota de horários livres, a `0.17.0`, e a F4
+  (prontuário, sessão e sessão por inatividade), a `0.18.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -63,7 +64,7 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
 | Linguagem | Python 3.13 |
 | Banco | PostgreSQL, acesso com `psycopg` 3, SQL explícito |
 | Estilo | **Síncrono** (`def`), sem `async` |
-| Login | JWT no cabeçalho `Authorization: Bearer`, validade de 60 min, sem refresh token |
+| Login | JWT no cabeçalho `Authorization: Bearer`, validade de 30 min renovada enquanto há uso, com limite de 12 h desde o login (DF4-6, que revisou a D2) |
 | Senha | Argon2id, com `argon2-cffi` |
 | Dados clínicos | Cifrados com Fernet (`cryptography`), usando MultiFernet |
 | IA | API compatível com OpenAI, provedor Groq, chamada com `httpx` |
@@ -494,6 +495,45 @@ paciente não tem login.
 - **Pontos em aberto, para decisão do Erick:** limite de pedidos, e-mail em HTML com o
   logo e qualquer biblioteca de envio de e-mail.
 
+### Sessão por inatividade (DF4-6, revisão da D2)
+
+A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/2026, na F4:
+
+- **Validade igual ao tempo de inatividade:** `JWT_EXPIRACAO_MINUTOS`, agora com padrão
+  `30`. Mesmo sem o frontend, um token esquecido morre nesse prazo.
+- **Renovação enquanto há uso:** `POST /api/auth/renovar` recebe o token de login
+  válido e devolve um novo, no formato do login. Recusa (401) token vencido, token com
+  `finalidade` (redefinição de senha, state do Google, proposta da IA), usuário
+  desativado e a requisição sem token.
+- **Limite absoluto da sessão:** `JWT_LIMITE_SESSAO_HORAS`, padrão `12`, que não pode
+  ser menor que a validade. O token leva `auth_time`, a hora do login original, que a
+  renovação mantém. Nenhum token vale além do limite (a validade é cortada nele), e a
+  renovação depois dele é recusada com 401 ("Sua sessão chegou ao tempo máximo. Entre
+  novamente."). Token sem `auth_time`, emitido antes da DF4-6, conta o login pela
+  emissão.
+- **`validade_segundos`** no login e na renovação, além do `expira_em`: o frontend conta
+  a validade a partir de quando recebe a resposta, sem depender do relógio do
+  computador.
+- **Auditoria:** o login continua gravando `login`; a renovação **não grava**, porque é
+  a continuação da mesma sessão.
+- **No frontend:** no F5, a tela entra pela renovação (e não pelo `/api/usuarios/eu`).
+  A atividade (teclado, mouse, toque e rolagem, sem guardar o que foi digitado) faz a
+  renovação na metade da validade. Sem atividade pelo tempo da validade, a sessão
+  termina com "Sua sessão foi encerrada por inatividade.". Com texto clínico não salvo,
+  a inatividade e o 401 (inclusive o do limite absoluto) abrem o diálogo de reentrada,
+  com o e-mail travado. A validade fica só na memória (F-4).
+
+### Decisões da F4 no backend (prontuário e sessão)
+
+- **`sessao_id` só na listagem de agendamentos** (`SQL_LISTAR` e `AgendamentoListado`),
+  como a DF3-6: nada que toque `sessao` entra no `COLUNAS`, que a IA usa. Minimização no
+  SQL: o id vem só para o psicólogo do agendamento; para os outros perfis (inclusive o
+  psicólogo com acesso administrativo na agenda de outro), `null`. Nunca conteúdo.
+- **`sem_sessao=true`** na listagem traz só os agendamentos do próprio psicólogo logado
+  ainda sem sessão; para os outros perfis, nada.
+- **`paciente_nome_social`** na lista de prontuários (`GET /api/prontuarios`), para o
+  nome em destaque da DF2-4.
+
 ### Decisões da F3 no backend (agenda no frontend)
 
 - **DF3-6.** Só a listagem de agendamentos traz o nome do paciente
@@ -617,9 +657,32 @@ estática em `telas.tsx` nem no `App.tsx`, e o FullCalendar fica só no pedaço 
 **Agenda e fuso (DF3-1):** o FullCalendar roda com `timeZone="UTC"` e recebe a hora de
 relógio da clínica; a conversão fica em `src/utilitarios/relogio.ts`.
 
-**Usuário logado:** vem do `usuario` da resposta do login e, no F5, de
-`GET /api/usuarios/eu`. Fica só no estado do React. O token nunca é decodificado no
-frontend.
+**Usuário logado:** vem do `usuario` da resposta do login e, no F5, da renovação
+(`POST /api/auth/renovar`, DF4-6). Fica só no estado do React, com a validade do token.
+O token nunca é decodificado no frontend.
+
+**Tela de retorno depois do login:** só na memória do `ContextoAuth`. Guardada na sessão
+expirada e na saída por inatividade, com o id do usuário, e usada só se o login seguinte
+devolver o mesmo id; "Sair" a limpa, e o próximo login abre a tela inicial. A
+`RotaProtegida` não leva a tela anterior pela navegação.
+
+**Roteador de dados:** as rotas ficam em `ROTAS`, no `App.tsx`, montadas com
+`createBrowserRouter` no `main.tsx` e `createMemoryRouter` nos testes. É o que permite o
+aviso de saída com texto clínico não salvo (`useBlocker`, em `auth/ProtecaoDeTexto.tsx`).
+
+**Mensagens:** sucesso vai para o Snackbar (`componentes/Mensagens.tsx`, `useMensagens`),
+que some em cerca de 5 s; erro e aviso continuam fixos na tela, com `Alert` (DF4-5).
+
+**Telas clínicas:** prontuário e sessão chamam a API com `semSairNo401` e passam pelo
+`comReentrada` do `ContextoAuth`: no 401, o diálogo de reentrada pede a senha e a
+operação é repetida (DF4-3). Cada uma lê o conteúdo uma vez ao abrir, porque cada
+leitura grava `visualizar` (D-E7-3), e usa a resposta do salvamento em vez de ler de
+novo. **O 409 nelas não descarta o texto:** com versão salva mais nova (feita em outra
+janela), o texto digitado fica, com o aviso e dois botões, cada um com confirmação:
+"Carregar a versão salva", que substitui o texto, e "Salvar meu texto mesmo assim", que
+salva com o `atualizado_em` da versão mais nova, guardado na releitura do 409. Se esse
+salvamento for recusado (como a sessão finalizada na outra janela), aparece o `detalhe`,
+sem reler de novo. As outras telas continuam com a DF2-5.
 
 ### Regras do frontend
 
@@ -633,7 +696,8 @@ frontend.
    foi possível conectar ao servidor.".
 3. **401:** apaga o token e volta para o login com a mensagem "Sua sessão expirou.
    Entre novamente.". Na requisição de login, o 401 é só o erro de e-mail ou senha.
-   O token dura 60 minutos e não há renovação (D2).
+   Nas telas de prontuário e de sessão, o 401 abre o diálogo de reentrada, sem perder
+   o texto (DF4-3). O token é renovado enquanto há uso e sai por inatividade (DF4-6).
 4. **Controle otimista:** toda edição envia o `atualizado_em` lido. No 409, a tela
    avisa que outra pessoa alterou o registro e recarrega os dados.
 5. **Permissões:** o menu e os botões aparecem conforme o perfil e o
@@ -663,7 +727,7 @@ simula a API com `simularApi`, de `src/testes/auxiliares.tsx`.
 
 **Limitação conhecida (sair):** não há rota de saída no backend, e o JWT não é
 revogado. "Sair" apaga o token do navegador, mas uma cópia dele continua válida até
-vencer, em no máximo 60 minutos.
+vencer, em no máximo 30 minutos (DF4-6).
 
 ```powershell
 cd frontend

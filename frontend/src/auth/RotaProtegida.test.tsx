@@ -6,7 +6,7 @@ import {
   PSICOLOGA,
   renderizarApp,
   renderizarComRotas,
-  respostaJson,
+  respostaDeLogin,
   SECRETARIA,
   simularApi,
 } from "../testes/auxiliares";
@@ -17,7 +17,7 @@ import { CHAVE_TOKEN } from "./token";
 
 function abrirRestrita(usuario: Usuario, permissao: Permissao) {
   sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
-  simularApi({ "GET /api/usuarios/eu": respostaJson(200, usuario) });
+  simularApi({ "POST /api/auth/renovar": () => respostaDeLogin(usuario) });
   renderizarComRotas(
     "/restrita",
     <Routes>
@@ -63,7 +63,7 @@ describe("proteção de telas", () => {
 
   it("servidor fora do ar no F5 mostra a mensagem e permite tentar de novo", async () => {
     sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
-    simularApi({ "GET /api/usuarios/eu": new Error("sem rede") });
+    simularApi({ "POST /api/auth/renovar": new Error("sem rede") });
     renderizarApp("/");
     expect(await screen.findByText("Não foi possível conectar ao servidor.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeTruthy();
@@ -72,7 +72,7 @@ describe("proteção de telas", () => {
 
   it("endereço desconhecido, com login, mostra a mensagem dentro do layout", async () => {
     sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
-    simularApi({ "GET /api/usuarios/eu": respostaJson(200, PSICOLOGA) });
+    simularApi({ "POST /api/auth/renovar": () => respostaDeLogin(PSICOLOGA) });
     renderizarApp("/nao-existe");
     expect(await screen.findByText("Endereço não encontrado.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();

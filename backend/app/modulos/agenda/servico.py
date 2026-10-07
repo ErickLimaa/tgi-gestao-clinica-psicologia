@@ -157,15 +157,23 @@ class ServicoAgenda(ServicoBase):
         status: str | None = None,
         de: datetime | None = None,
         ate: datetime | None = None,
+        sem_sessao: bool = False,
     ) -> list[Linha]:
-        """Período semiaberto: inicio >= de e inicio < ate (D-E6-8)."""
-        self.exigir_autenticacao()
+        """Período semiaberto: inicio >= de e inicio < ate (D-E6-8).
+
+        O sessao_id e o filtro sem_sessao valem só para os agendamentos do
+        psicólogo logado (F4); para os outros perfis, sessao_id é sempre nulo, e
+        sem_sessao não traz nada.
+        """
+        usuario = self.exigir_autenticacao()
         return self.agendamentos.listar(
             psicologo_id=psicologo_id,
             paciente_id=paciente_id,
             status=status,
             de=no_fuso_da_clinica(de),
             ate=no_fuso_da_clinica(ate),
+            psicologo_logado_id=usuario.id if usuario.e_psicologo else None,
+            sem_sessao=sem_sessao,
         )
 
     def obter(self, agendamento_id: str) -> Linha:

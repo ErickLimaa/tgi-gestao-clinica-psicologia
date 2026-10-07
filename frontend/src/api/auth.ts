@@ -13,6 +13,15 @@ export function obterUsuarioLogado(sinal?: AbortSignal): Promise<Usuario> {
   return requisicao<Usuario>("GET", "/api/usuarios/eu", { sinal });
 }
 
+/**
+ * Troca o token atual por um novo, com nova validade (DF4-6). Usada no F5,
+ * no lugar do /api/usuarios/eu, e enquanto há uso. O 401 vem para quem chamou
+ * decidir entre o login e o diálogo de reentrada.
+ */
+export function renovarToken(sinal?: AbortSignal): Promise<LoginResposta> {
+  return requisicao<LoginResposta>("POST", "/api/auth/renovar", { sinal, semSairNo401: true });
+}
+
 /** Pede o link de redefinição. A resposta é a mesma exista ou não o e-mail. */
 export function pedirRedefinicao(email: string): Promise<MensagemResposta> {
   return requisicao<MensagemResposta>("POST", "/api/auth/esqueci-senha", {

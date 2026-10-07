@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { Navigate, useLocation } from "react-router";
+import { Navigate } from "react-router";
 import { Alert, Box, Button, CircularProgress } from "@mui/material";
 
 import { SemAcesso } from "../layout/SemAcesso";
 import { useAuth } from "./ContextoAuth";
-import type { EstadoLogin } from "./ContextoAuth";
 import { temPermissao } from "./permissoes";
 import type { Permissao } from "./permissoes";
 
@@ -16,7 +15,6 @@ interface Props {
 /** Exige login e, se houver, a permissão da tela. */
 export function RotaProtegida({ permissao, children }: Props) {
   const { usuario, carregando, erroAoCarregar, recarregar } = useAuth();
-  const local = useLocation();
 
   if (carregando) {
     return (
@@ -43,9 +41,10 @@ export function RotaProtegida({ permissao, children }: Props) {
     );
   }
 
+  // A tela de retorno não vai pela navegação: fica na memória do ContextoAuth,
+  // que só a usa depois de sessão expirada ou inatividade e para o mesmo usuário.
   if (!usuario) {
-    const estado: EstadoLogin = { de: local.pathname };
-    return <Navigate to="/login" replace state={estado} />;
+    return <Navigate to="/login" replace />;
   }
 
   if (permissao && !temPermissao(usuario, permissao)) {

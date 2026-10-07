@@ -47,6 +47,12 @@ export interface OpcoesRequisicao {
    * é só "e-mail ou senha inválidos", não sessão expirada.
    */
   ehLogin?: boolean;
+  /**
+   * O 401 não leva ao login: vira um ErroApi(401) para a tela tratar. Usado nas
+   * telas clínicas, que pedem a senha de novo sem perder o texto (DF4-3), e na
+   * renovação do token (DF4-6).
+   */
+  semSairNo401?: boolean;
   sinal?: AbortSignal;
 }
 
@@ -97,6 +103,12 @@ export async function requisicao<T>(
 
   if (resposta.ok) {
     return lerSucesso<T>(resposta);
+  }
+
+  if (resposta.status === 401 && opcoes.semSairNo401) {
+    // O detalhe do backend explica o motivo, como o limite da sessão (DF4-6).
+    const erro = await lerErro(resposta);
+    throw new ErroApi(401, erro.detalhe === MENSAGEM_GENERICA ? MENSAGEM_SESSAO_EXPIRADA : erro.detalhe);
   }
 
   if (resposta.status === 401 && !opcoes.ehLogin) {

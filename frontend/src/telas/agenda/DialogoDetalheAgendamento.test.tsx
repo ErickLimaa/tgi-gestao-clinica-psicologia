@@ -28,6 +28,8 @@ function abrir(item: AgendamentoListado, usuario: Usuario, rotas: Parameters<typ
   renderizarComRotas(
     "/",
     <Routes>
+      <Route path="/sessoes/:id" element={<p>página da sessão</p>} />
+      <Route path="/pacientes/:id" element={<p>cadastro do paciente</p>} />
       <Route
         path="*"
         element={
@@ -270,5 +272,47 @@ describe("transições com cobrança", () => {
     });
     clicar("Falta");
     expect(await screen.findByText("A sugestão só existe para agendamento em aberto.")).toBeTruthy();
+  });
+});
+
+describe("sessão e atalho do paciente (F4)", () => {
+  const REALIZADO = { ...PASSADO, status: "realizado" as const };
+
+  it("o psicólogo do agendamento realizado sem sessão vê Registrar sessão, que cria e abre a sessão", async () => {
+    const { api } = abrir(REALIZADO, PSICOLOGA, {
+      "POST /api/sessoes": respostaJson(201, { id: "99999999-0000-0000-0000-000000000005" }),
+    });
+    expect(within(detalhe()).queryByRole("link", { name: "Abrir sessão" })).toBeNull();
+    clicar("Registrar sessão");
+
+    expect(await screen.findByText("página da sessão")).toBeTruthy();
+    expect(corpoEnviado(api, "POST /api/sessoes")).toEqual({ agendamento_id: REALIZADO.id });
+  });
+
+  it("com sessão, o psicólogo vê Abrir sessão", () => {
+    abrir({ ...REALIZADO, sessao_id: "99999999-0000-0000-0000-000000000005" }, PSICOLOGA);
+    expect(within(detalhe()).getByRole("link", { name: "Abrir sessão" }).getAttribute("href")).toBe(
+      "/sessoes/99999999-0000-0000-0000-000000000005",
+    );
+    expect(within(detalhe()).queryByRole("button", { name: "Registrar sessão" })).toBeNull();
+  });
+
+  it("a secretária não vê Registrar nem Abrir sessão", () => {
+    abrir(REALIZADO, SECRETARIA);
+    expect(within(detalhe()).queryByRole("button", { name: "Registrar sessão" })).toBeNull();
+    expect(within(detalhe()).queryByRole("link", { name: "Abrir sessão" })).toBeNull();
+  });
+
+  it("sem realizado, nada de sessão", () => {
+    abrir(PASSADO, PSICOLOGA);
+    expect(within(detalhe()).queryByRole("button", { name: "Registrar sessão" })).toBeNull();
+  });
+
+  it("o nome do paciente leva ao cadastro", async () => {
+    abrir(agendamento(), SECRETARIA);
+    const link = within(detalhe()).getByRole("link", { name: /Maria Souza/ });
+    expect(link.getAttribute("href")).toBe(`/pacientes/${agendamento().paciente_id}`);
+    fireEvent.click(link);
+    expect(await screen.findByText("cadastro do paciente")).toBeTruthy();
   });
 });

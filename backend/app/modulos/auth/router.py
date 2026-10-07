@@ -1,10 +1,12 @@
-"""Rotas de login e de recuperação de senha. Apenas recebem a requisição e chamam
-o ServicoAutenticacao."""
+"""Rotas de login, renovação do token e recuperação de senha. Apenas recebem a
+requisição e chamam o ServicoAutenticacao."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
+from fastapi.security import HTTPAuthorizationCredentials
 
+from app.base.servico import UsuarioLogado
 from app.db import Conexao
 from app.modulos.auth.email import (
     EnviadorEmail,
@@ -19,7 +21,7 @@ from app.modulos.auth.schemas import (
     Redefinicao,
 )
 from app.modulos.auth.servico import MENSAGEM_PEDIDO_RECEBIDO, ServicoAutenticacao
-from app.seguranca.acesso import ip_da_requisicao
+from app.seguranca.acesso import credenciais_bearer, ip_da_requisicao, usuario_atual
 
 router = APIRouter(prefix="/api/auth", tags=["autenticacao"])
 
@@ -33,6 +35,23 @@ def entrar(
     """Entra no sistema e recebe o token de acesso."""
     servico = ServicoAutenticacao(conexao, ip=ip_da_requisicao(request))
     return servico.entrar(dados.email, dados.senha)
+
+
+@router.post("/renovar", response_model=LoginResposta)
+def renovar(
+    conexao: Conexao,
+    request: Request,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    credenciais: HTTPAuthorizationCredentials | None = Depends(credenciais_bearer),
+):
+    """Troca o token de login válido por um novo, com nova validade (DF4-6).
+
+    Recusa (401) token vencido, de outra finalidade, de usuário desativado e a
+    sessão que passou do limite absoluto, contado do login. Não grava auditoria.
+    """
+    servico = ServicoAutenticacao(conexao, usuario, ip=ip_da_requisicao(request))
+    # O usuario_atual já recusou a requisição sem token.
+    return servico.renovar(credenciais.credentials if credenciais else "")
 
 
 @router.post(

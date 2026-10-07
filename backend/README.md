@@ -76,7 +76,9 @@ e caractere especial.
 ## Autenticação
 
 Entre com `POST /api/auth/login`, informando `email` e `senha`. A resposta traz o token,
-que vale por `JWT_EXPIRACAO_MINUTOS` (60 por padrão). As demais rotas esperam o cabeçalho:
+que vale por `JWT_EXPIRACAO_MINUTOS` (30 por padrão) e é renovado por
+`POST /api/auth/renovar` enquanto há uso, até `JWT_LIMITE_SESSAO_HORAS` (12 por padrão)
+desde o login. As demais rotas esperam o cabeçalho:
 
 ```
 Authorization: Bearer <token>
@@ -109,7 +111,8 @@ valor padrão. O arquivo `.env.example` lista todas.
 | `DATABASE_URL` | vazio | Conexão com o PostgreSQL. Obrigatória quando `AMBIENTE=producao` |
 | `DB_SCHEMA` | vazio | Schema usado pela aplicação. Vazio significa o padrão (`public`) |
 | `JWT_SEGREDO` | vazio | Chave que assina os tokens. Obrigatória quando `AMBIENTE=producao`. Em desenvolvimento, se ficar vazia, a API gera uma chave a cada início, e os tokens anteriores deixam de valer |
-| `JWT_EXPIRACAO_MINUTOS` | `60` | Validade do token, em minutos. Precisa ser maior que zero |
+| `JWT_EXPIRACAO_MINUTOS` | `30` | Validade do token e tempo de inatividade, em minutos (DF4-6). Precisa ser maior que zero |
+| `JWT_LIMITE_SESSAO_HORAS` | `12` | Limite absoluto da sessão, em horas, contado do login. Não pode ser menor que a validade |
 | `VALIDAR_DIGITO_CPF` | `false` | `true` confere o dígito verificador do CPF |
 | `CHAVES_CRIPTOGRAFIA` | vazio | Chaves Fernet, separadas por vírgula; a primeira cifra. **Nunca gerada automaticamente**: perdê-la torna ilegível o que foi cifrado com ela. Sem ela, o prontuário, as sessões e o Google não funcionam. Obrigatória quando `AMBIENTE=producao` |
 | `GOOGLE_CLIENT_ID` | vazio | Cliente OAuth do Google Cloud. Sem ele, a integração fica desligada e o resto funciona |

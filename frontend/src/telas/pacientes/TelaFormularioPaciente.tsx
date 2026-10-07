@@ -32,6 +32,7 @@ import { errosPorCampo } from "../../api/errosDeCampo";
 import type { ErrosPorCampo } from "../../api/errosDeCampo";
 import { alterarPaciente, criarPaciente, obterPaciente } from "../../api/pacientes";
 import type { DadosPaciente, Paciente } from "../../api/tipos";
+import { useMensagens } from "../../componentes/Mensagens";
 import { cpfIncompleto, cpfParaApi, formatarCpf, mascararCpf, MENSAGEM_CPF_INCOMPLETO } from "../../utilitarios/cpf";
 import { dataParaApi, hojeNaClinica, idadeHoje } from "../../utilitarios/datas";
 import { valorParaApi, valorParaCampo } from "../../utilitarios/dinheiro";
@@ -42,7 +43,6 @@ import {
   responsavelParaApi,
 } from "./CamposResponsavel";
 import type { FormResponsavel } from "./CamposResponsavel";
-import type { EstadoDetalhe } from "./TelaDetalhePaciente";
 
 export const MENSAGEM_MENOR = "Paciente menor de idade: informe ao menos um responsável legal.";
 export const MENSAGEM_ALTERADO_POR_OUTRO = "Outra pessoa alterou este cadastro. Os dados foram recarregados.";
@@ -152,6 +152,7 @@ export function TelaFormularioPaciente() {
   const { id } = useParams();
   const editando = id !== undefined;
   const navegar = useNavigate();
+  const { sucesso } = useMensagens();
 
   const [form, setForm] = useState<FormPaciente>(PACIENTE_VAZIO);
   const [responsaveis, setResponsaveis] = useState<ItemResponsavel[]>([]);
@@ -236,15 +237,15 @@ export function TelaFormularioPaciente() {
       const dados = pacienteParaApi(form);
       if (editando) {
         await alterarPaciente(id, { ...dados, atualizado_em: atualizadoEm as string });
-        const estado: EstadoDetalhe = { mensagem: "Cadastro atualizado." };
-        navegar(`/pacientes/${id}`, { state: estado });
+        sucesso("Cadastro atualizado.");
+        navegar(`/pacientes/${id}`);
       } else {
         const criado = await criarPaciente({
           ...dados,
           responsaveis: responsaveis.map((item) => responsavelParaApi(item.dados)),
         });
-        const estado: EstadoDetalhe = { mensagem: "Paciente cadastrado." };
-        navegar(`/pacientes/${criado.id}`, { state: estado });
+        sucesso("Paciente cadastrado.");
+        navegar(`/pacientes/${criado.id}`);
       }
     } catch (falha) {
       const erro = comoErroApi(falha);

@@ -326,7 +326,7 @@ def test_ler_prontuario_traz_conteudo_e_sessoes_sem_conteudo(cliente, conexao, c
 
 
 def test_listar_prontuarios_sem_conteudo_e_sem_auditoria(cliente, conexao, c):
-    bia = gravar_paciente(conexao, nome="Bia Lima")
+    bia = gravar_paciente(conexao, nome="Bia Lima", nome_social="Bia")
     sessao_ok(cliente, c.ana, atendimento(conexao, c, horas=2))
     sessao_ok(cliente, c.ana, atendimento(conexao, c, horas=5, paciente=bia))
     sessao_ok(cliente, c.bruno, atendimento(conexao, c, horas=2, psicologo=c.bruno,
@@ -336,11 +336,12 @@ def test_listar_prontuarios_sem_conteudo_e_sem_auditoria(cliente, conexao, c):
     resposta = cliente.get("/api/prontuarios", headers=token_de(c.ana))
 
     assert resposta.status_code == 200
-    assert [(p["paciente_nome"], p["situacao"]) for p in resposta.json()] == [
-        ("Ana Souza", "em_acompanhamento"), ("Bia Lima", "em_acompanhamento"),
+    assert [(p["paciente_nome"], p["paciente_nome_social"], p["situacao"])
+            for p in resposta.json()] == [
+        ("Ana Souza", None, "em_acompanhamento"), ("Bia Lima", "Bia", "em_acompanhamento"),
     ]
-    assert set(resposta.json()[0]) == {"id", "paciente_id", "paciente_nome", "situacao",
-                                       "data_abertura"}
+    assert set(resposta.json()[0]) == {"id", "paciente_id", "paciente_nome",
+                                       "paciente_nome_social", "situacao", "data_abertura"}
     assert len(auditoria(conexao)) == linhas_antes
 
 

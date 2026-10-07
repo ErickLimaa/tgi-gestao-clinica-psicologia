@@ -271,7 +271,8 @@ def test_configuracao_em_uso_e_a_dos_testes_e_nao_a_do_env():
     assert config.ambiente == "desenvolvimento"
     assert config.db_schema == ""
     assert config.jwt_segredo == CONFIGURACAO_DOS_TESTES["JWT_SEGREDO"]
-    assert config.jwt_expiracao_minutos == 60
+    assert config.jwt_expiracao_minutos == 30
+    assert config.jwt_limite_sessao_horas == 12
     assert config.validar_digito_cpf is False
     assert config.google_configurado is False
     assert config.chaves_criptografia == ()

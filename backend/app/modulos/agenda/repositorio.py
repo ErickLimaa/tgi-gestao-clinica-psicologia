@@ -38,18 +38,32 @@ SQL_BUSCAR_POR_ID_PARA_ATUALIZAR = f"SELECT {COLUNAS} FROM agendamento WHERE id 
 # Só a listagem traz o nome do paciente, para a tela da agenda (DF3-6). O
 # COLUNAS fica sem ele, porque também serve à IA, que nunca recebe nome de
 # paciente pelo repositório. Leitura com subconsulta, como o cobranca_id.
+#
+# Também só a listagem diz se o atendimento tem sessão (F4), com o mesmo
+# cuidado: nada de sessao no COLUNAS, que a IA usa. Minimização no próprio SQL:
+# o sessao_id só vem para o psicólogo do agendamento (o primeiro parâmetro é o
+# id de quem consulta, ou NULL para quem não é psicólogo); para os outros vem
+# NULL. Sai só o id, nunca conteúdo. O filtro sem_sessao vale só para os
+# agendamentos do próprio psicólogo logado.
 SQL_LISTAR = f"""
     SELECT {COLUNAS},
            (SELECT paciente.nome_completo FROM paciente
              WHERE paciente.id = agendamento.paciente_id) AS paciente_nome_completo,
            (SELECT paciente.nome_social FROM paciente
-             WHERE paciente.id = agendamento.paciente_id) AS paciente_nome_social
+             WHERE paciente.id = agendamento.paciente_id) AS paciente_nome_social,
+           CASE WHEN agendamento.psicologo_id = %s::uuid
+                THEN (SELECT sessao.id FROM sessao WHERE sessao.agendamento_id = agendamento.id)
+           END AS sessao_id
       FROM agendamento
      WHERE (%s::uuid IS NULL OR psicologo_id = %s)
        AND (%s::uuid IS NULL OR paciente_id = %s)
        AND (%s::text IS NULL OR status = %s)
        AND (%s::timestamptz IS NULL OR inicio >= %s)
        AND (%s::timestamptz IS NULL OR inicio < %s)
+       AND (NOT %s::boolean OR (
+                agendamento.psicologo_id = %s::uuid
+                AND NOT EXISTS (SELECT 1 FROM sessao WHERE sessao.agendamento_id = agendamento.id)
+           ))
      ORDER BY inicio, id
 """
 
@@ -213,16 +227,21 @@ class RepositorioAgendamento(RepositorioBase):
         status: str | None = None,
         de: datetime | None = None,
         ate: datetime | None = None,
+        psicologo_logado_id: str | None = None,
+        sem_sessao: bool = False,
     ) -> list[Linha]:
-        """Com o nome completo e o nome social do paciente (DF3-6)."""
+        """Com o nome completo e o nome social do paciente (DF3-6) e o sessao_id,
+        que só vem para os agendamentos de psicologo_logado_id (F4)."""
         return self._buscar_varios(
             SQL_LISTAR,
             (
+                psicologo_logado_id,
                 psicologo_id, psicologo_id,
                 paciente_id, paciente_id,
                 status, status,
                 de, de,
                 ate, ate,
+                sem_sessao, psicologo_logado_id,
             ),
         )
 

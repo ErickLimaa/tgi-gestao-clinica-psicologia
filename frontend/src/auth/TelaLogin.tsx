@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Link as LinkDoRoteador, Navigate, useLocation, useNavigate } from "react-router";
+import { Link as LinkDoRoteador, Navigate, useLocation } from "react-router";
 import {
   Alert,
   Box,
@@ -119,8 +119,7 @@ function Apresentacao() {
 }
 
 export function TelaLogin() {
-  const { usuario, carregando, aviso: avisoDaSessao, entrar } = useAuth();
-  const navegar = useNavigate();
+  const { usuario, carregando, aviso: avisoDaSessao, telaDepoisDoLogin, entrar } = useAuth();
   const local = useLocation();
   const estado = (local.state ?? {}) as EstadoLogin;
 
@@ -141,8 +140,10 @@ export function TelaLogin() {
     );
   }
 
+  // Logado, segue para a tela inicial ou, depois de sessão expirada ou
+  // inatividade, para a tela anterior do mesmo usuário (ContextoAuth).
   if (usuario) {
-    return <Navigate to={estado.de ?? "/"} replace />;
+    return <Navigate to={telaDepoisDoLogin} replace />;
   }
 
   async function enviar(evento: FormEvent) {
@@ -161,7 +162,6 @@ export function TelaLogin() {
       } else {
         esquecerEmail();
       }
-      navegar(estado.de ?? "/", { replace: true });
     } catch (falha) {
       setErro(falha instanceof ErroApi ? falha : new ErroApi(0, MENSAGEM_GENERICA));
       setEnviando(false);

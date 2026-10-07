@@ -18,7 +18,14 @@ from app.modulos.usuarios.repositorio import RepositorioUsuario
 from app.modulos.usuarios.schemas import UsuarioCriar
 from app.modulos.usuarios.servico import ServicoUsuario
 from app.seguranca import senha
-from app.seguranca.token import criar_token, ler_token
+from app.seguranca.token import (
+    MENSAGEM_LIMITE_DA_SESSAO,
+    criar_state,
+    criar_token,
+    criar_token_redefinicao,
+    ler_token,
+    ler_token_para_renovar,
+)
 
 SENHA = "Senha@Forte1"
 SENHA_NOVA = "Outra#Senha2"
@@ -227,7 +234,8 @@ def test_token_leva_so_identificador_e_datas():
     token, _ = criar_token(USUARIO_ID, segredo=SEGREDO, minutos=60)
     conteudo = jwt.decode(token, SEGREDO, algorithms=["HS256"])
 
-    assert set(conteudo) == {"sub", "iat", "exp"}
+    # auth_time é a hora do login original, carregada nas renovações (DF4-6).
+    assert set(conteudo) == {"sub", "iat", "exp", "auth_time"}
 
 
 def test_config_gera_segredo_em_desenvolvimento():
@@ -255,6 +263,8 @@ def test_login_com_credencial_certa(cliente, conexao):
     assert corpo["tipo"] == "Bearer"
     assert corpo["token"]
     assert corpo["expira_em"]
+    # DF4-6: a validade é de 30 minutos, também em segundos para o frontend
+    assert 1790 <= corpo["validade_segundos"] <= 1800
     assert corpo["usuario"]["id"] == str(admin["id"])
     assert "senha_hash" not in corpo["usuario"]
 
@@ -811,3 +821,152 @@ def test_rota_de_psicologos_nao_atrapalha_a_leitura_por_id(cliente, conexao):
 
     assert resposta.status_code == 200
     assert resposta.json()["email"] == "maria@clinica.com"
+
+
+# --------------------------------------------------------------------------
+# 8. Renovação do token e limite da sessão (DF4-6, revisão da D2)
+# --------------------------------------------------------------------------
+
+
+def renovar(cliente, cabecalho_token: dict | None):
+    return cliente.post("/api/auth/renovar", headers=cabecalho_token or {})
+
+
+def lido(token: str) -> dict:
+    import jwt
+
+    return jwt.decode(token, options={"verify_signature": False})
+
+
+def test_renovar_devolve_um_token_novo_com_validade_nova(cliente, conexao):
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+    login = entrar(cliente, "maria@clinica.com").json()
+    antes = len(auditoria(conexao))
+
+    resposta = renovar(cliente, {"Authorization": f"Bearer {login['token']}"})
+
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert set(corpo) == {"token", "tipo", "expira_em", "validade_segundos", "usuario"}
+    assert corpo["usuario"]["id"] == str(maria["id"])
+    assert "senha_hash" not in corpo["usuario"]
+    assert 1790 <= corpo["validade_segundos"] <= 1800
+    # O token novo vale para as outras rotas e carrega a hora do login original
+    novo = {"Authorization": f"Bearer {corpo['token']}"}
+    assert cliente.get("/api/usuarios/eu", headers=novo).status_code == 200
+    assert lido(corpo["token"])["auth_time"] == lido(login["token"])["auth_time"]
+    # A renovação não grava auditoria
+    assert len(auditoria(conexao)) == antes
+
+
+def test_renovar_um_token_renovado_mantem_o_login_original(cliente, conexao):
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+    login_em = datetime.now(timezone.utc) - timedelta(hours=3)
+    emitido = datetime.now(timezone.utc) - timedelta(minutes=5)
+    token, _ = criar_token(str(maria["id"]), agora=emitido, login_em=login_em)
+
+    corpo = renovar(cliente, {"Authorization": f"Bearer {token}"}).json()
+
+    assert lido(corpo["token"])["auth_time"] == int(login_em.timestamp())
+
+
+def test_renovar_recusa_token_vencido(cliente, conexao):
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+    uma_hora_atras = datetime.now(timezone.utc) - timedelta(hours=1)
+    vencido, _ = criar_token(str(maria["id"]), agora=uma_hora_atras)
+
+    resposta = renovar(cliente, {"Authorization": f"Bearer {vencido}"})
+
+    assert resposta.status_code == 401
+
+
+@pytest.mark.parametrize("tipo", ["redefinicao", "google"])
+def test_renovar_recusa_token_de_outra_finalidade(cliente, conexao, tipo):
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+    if tipo == "redefinicao":
+        token = criar_token_redefinicao(str(maria["id"]), HASH_SENHA)
+    else:
+        token = criar_state(str(maria["id"]))
+
+    resposta = renovar(cliente, {"Authorization": f"Bearer {token}"})
+
+    assert resposta.status_code == 401
+
+
+def test_renovar_recusa_usuario_desativado(cliente, conexao):
+    admin = criar_admin(conexao)
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+    token_maria = cabecalho(cliente, "maria@clinica.com")
+    cliente.post(f"/api/usuarios/{maria['id']}/desativar", headers=token_de(admin))
+
+    assert renovar(cliente, token_maria).status_code == 401
+
+
+def test_renovar_sem_token_da_401(cliente, conexao):
+    resposta = renovar(cliente, None)
+
+    assert resposta.status_code == 401
+    assert resposta.json() == {"detalhe": "É preciso entrar no sistema para fazer isso."}
+
+
+def test_renovacao_perto_do_limite_vale_so_ate_o_limite(cliente, conexao):
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+    agora = datetime.now(timezone.utc)
+    login_em = agora - timedelta(hours=12) + timedelta(minutes=10)
+    token, _ = criar_token(str(maria["id"]), agora=agora - timedelta(minutes=1), login_em=login_em)
+
+    corpo = renovar(cliente, {"Authorization": f"Bearer {token}"}).json()
+
+    # Faltam 10 minutos para as 12 horas: a validade é cortada no limite.
+    assert 540 <= corpo["validade_segundos"] <= 600
+    assert lido(corpo["token"])["exp"] == int((login_em + timedelta(hours=12)).timestamp())
+
+
+def test_nenhum_token_passa_do_limite_da_sessao():
+    agora = datetime.now(timezone.utc)
+    login_em = agora - timedelta(hours=11, minutes=50)
+
+    _, expira_em = criar_token(USUARIO_ID, segredo=SEGREDO, agora=agora, login_em=login_em)
+
+    assert expira_em == login_em + timedelta(hours=12)
+
+
+def test_depois_do_limite_a_renovacao_e_recusada():
+    """O token já vence no limite; a conferência na renovação é a segunda barreira."""
+    agora = datetime.now(timezone.utc)
+    login_em = agora - timedelta(hours=11, minutes=59)
+    # Com um limite maior na criação, o token ainda vale quando a renovação confere o de 12 h.
+    token, _ = criar_token(
+        USUARIO_ID, segredo=SEGREDO, agora=agora, login_em=login_em, minutos=60, limite_horas=13
+    )
+
+    assert ler_token_para_renovar(token, segredo=SEGREDO, agora=agora)[0] == USUARIO_ID
+    with pytest.raises(NaoAutenticado, match=MENSAGEM_LIMITE_DA_SESSAO):
+        ler_token_para_renovar(token, segredo=SEGREDO, agora=agora + timedelta(minutes=2))
+
+
+def test_token_antigo_sem_auth_time_conta_o_login_pela_emissao():
+    import jwt
+
+    agora = datetime.now(timezone.utc)
+    antigo = jwt.encode(
+        {"sub": USUARIO_ID, "iat": agora, "exp": agora + timedelta(minutes=30)},
+        SEGREDO,
+        algorithm="HS256",
+    )
+
+    usuario_id, login_em = ler_token_para_renovar(antigo, segredo=SEGREDO)
+
+    assert usuario_id == USUARIO_ID
+    assert login_em == datetime.fromtimestamp(int(agora.timestamp()), timezone.utc)
+
+
+@pytest.mark.parametrize("valor", ["0", "-1", "abc"])
+def test_config_recusa_limite_da_sessao_invalido(valor):
+    with pytest.raises(ValueError, match="JWT_LIMITE_SESSAO_HORAS"):
+        carregar({"JWT_LIMITE_SESSAO_HORAS": valor})
+
+
+def test_config_recusa_limite_menor_que_a_validade():
+    with pytest.raises(ValueError, match="não pode ser menor que a validade"):
+        carregar({"JWT_LIMITE_SESSAO_HORAS": "1", "JWT_EXPIRACAO_MINUTOS": "90"})

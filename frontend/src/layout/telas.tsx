@@ -9,6 +9,7 @@ import { lazy } from "react";
 import type { ReactNode } from "react";
 import type { SvgIconComponent } from "@mui/icons-material";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import DescriptionIcon from "@mui/icons-material/Description";
 import HomeIcon from "@mui/icons-material/Home";
 import PeopleIcon from "@mui/icons-material/People";
 
@@ -27,6 +28,13 @@ const TelaDetalhePaciente = lazy(() =>
   import("../telas/pacientes/TelaDetalhePaciente").then((m) => ({ default: m.TelaDetalhePaciente })),
 );
 const TelaAgenda = lazy(() => import("../telas/agenda/TelaAgenda").then((m) => ({ default: m.TelaAgenda })));
+const TelaListaProntuarios = lazy(() =>
+  import("../telas/prontuarios/TelaListaProntuarios").then((m) => ({ default: m.TelaListaProntuarios })),
+);
+const TelaProntuario = lazy(() =>
+  import("../telas/prontuarios/TelaProntuario").then((m) => ({ default: m.TelaProntuario })),
+);
+const TelaSessao = lazy(() => import("../telas/prontuarios/TelaSessao").then((m) => ({ default: m.TelaSessao })));
 
 export interface Tela extends Permissao {
   caminho: string;
@@ -63,6 +71,31 @@ export const TELAS: Tela[] = [
     rotulo: "Editar paciente",
     icone: PeopleIcon,
     elemento: <TelaFormularioPaciente />,
+    menu: false,
+  },
+  // Prontuários: o menu aparece só para o psicólogo (DF4-1). As rotas do
+  // prontuário do paciente e da sessão ficam abertas a todos os perfis, para o
+  // endereço digitado direto mostrar a recusa do backend (403, D-E7-2): quem
+  // garante o acesso clínico é o backend.
+  {
+    caminho: "/prontuarios",
+    rotulo: "Prontuários",
+    icone: DescriptionIcon,
+    elemento: <TelaListaProntuarios />,
+    perfis: ["psicologo"],
+  },
+  {
+    caminho: "/pacientes/:id/prontuario",
+    rotulo: "Prontuário",
+    icone: DescriptionIcon,
+    elemento: <TelaProntuario />,
+    menu: false,
+  },
+  {
+    caminho: "/sessoes/:id",
+    rotulo: "Sessão",
+    icone: DescriptionIcon,
+    elemento: <TelaSessao />,
     menu: false,
   },
 ];

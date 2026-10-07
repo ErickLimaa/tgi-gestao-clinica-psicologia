@@ -88,7 +88,8 @@ Valem para todas as etapas e vão para o `CLAUDE.md`, numa seção nova.
    (`{"detalhe": ..., "erros": [{"campo", "mensagem"}]}`). A tela mostra o
    `detalhe` e destaca o campo pelo nome. Nunca mostra texto técnico em inglês.
 3. **401:** apaga o token e volta para o login com a mensagem "Sua sessão
-   expirou. Entre novamente.". O token dura 60 minutos e não há renovação (D2).
+   expirou. Entre novamente.". Nas telas clínicas, abre o diálogo de reentrada (DF4-3).
+   O token é renovado enquanto há uso e sai por inatividade (DF4-6, revisão da D2).
 4. **Controle otimista:** toda edição envia o `atualizado_em` lido. No 409,
    a tela avisa que outra pessoa alterou o registro e recarrega os dados.
 5. **Permissões:** o menu e os botões aparecem conforme o perfil e o
@@ -138,7 +139,7 @@ commit, como no backend.
 | **F2** (concluída) | Pacientes e responsáveis: lista com busca, cadastro, detalhe, edição, desativar e reativar, e responsáveis legais (`docs/ETAPA_F2.md`; decisões na seção 9) |
 | **F3** (concluída) | Agenda: calendário, criar, editar, recorrência, remarcar arrastando e transições, inclusive a decisão de cobrança com a sugestão; divisão do pacote por tela (`docs/ETAPA_F3.md`; decisões na seção 10) |
 | **F3.1** (concluída) | Ajustes da agenda: novo visual, dias sem grade ocultos e escolha de data e depois de horário livre (`docs/ETAPA_F3_1.md`; decisões na seção 11) |
-| **F4** | Prontuário e sessões |
+| **F4** (concluída) | Prontuário, sessões, adendos, encerramento e reabertura; as cinco sugestões do `SUGESTOES.md`; sessão por inatividade (`docs/ETAPA_F4.md`; decisões na seção 12) |
 | **F5** | Financeiro |
 | **F6** | Configuração, horários, integração com o Google, usuários e auditoria |
 | **F7** | Assistente de IA, com menção `@` e aprovação de sugestões |
@@ -442,3 +443,87 @@ nova. No backend, só a rota de horários livres (versão `0.17.0`).
 **Limitação conhecida:** a falta continua ocupando o horário, por regra do banco (o
 `EXCLUDE` e o cálculo de livres só desconsideram o cancelado). O "encaixe após falta"
 fica para trabalho futuro e depende de decisão do Erick.
+
+---
+
+## 12. Decisões da Etapa F4 (prontuário, sessão e ajustes sugeridos)
+
+Aprovadas pelo Erick em 07/10/2026. Especificação em `docs/ETAPA_F4.md`; sugestões em
+`docs/SUGESTOES.md`. Nenhuma biblioteca nova. No backend, versão `0.18.0` (ver o
+`PLANO_BACKEND.md`).
+
+- **DF4-1. Telas.** Menu "Prontuários", só para psicólogo, com os próprios prontuários
+  (paciente, situação, data de abertura), sem conteúdo e com filtro de situação na
+  própria tela. `/pacientes/:id/prontuario` (botão "Prontuário" no detalhe do paciente,
+  só para psicólogo) e `/sessoes/:id`. As duas rotas ficam abertas a todos os perfis,
+  para o endereço digitado direto mostrar a recusa do backend (403, D-E7-2).
+- **DF4-2. Registrar sessão a partir da agenda e da tela inicial.** No detalhe de um
+  agendamento `realizado`, o psicólogo do agendamento vê "Registrar sessão" (cria o
+  rascunho e abre a página) ou "Abrir sessão". Vem do `sessao_id` da listagem, que o
+  backend só manda para ele.
+- **DF4-3. Proteção do texto clínico.** Nada no armazenamento do navegador nem em cache
+  entre telas: o texto vive na memória da tela aberta. Aviso ao trocar de tela
+  (`useBlocker`, por isso o roteador de dados) e ao fechar a aba (`useBeforeUnload`).
+  Nas telas clínicas, o 401 abre o diálogo de reentrada ("Sua sessão expirou. Entre
+  novamente para salvar."), com o e-mail preenchido e travado; depois de entrar, a tela
+  repete a operação. Fechar sem entrar avisa que o texto será perdido. Cada tela lê o
+  conteúdo uma vez ao abrir, mesmo com o StrictMode montando duas vezes, e depois de
+  salvar usa a resposta do salvamento, porque cada leitura grava `visualizar` (D-E7-3).
+- **DF4-4. Confirmações com texto claro** para finalizar, excluir rascunho, adendo e
+  encerramento (motivo, data com padrão hoje e sem data futura, observações).
+- **DF4-5. As cinco sugestões do `SUGESTOES.md`:** Snackbar de sucesso que some em cerca
+  de 5 s (erros fixos); texto maior nos cartões da agenda; balão nos eventos, também pelo
+  foco do teclado; tela inicial com os atendimentos de hoje e, para o psicólogo, os
+  realizados sem sessão (filtro `sem_sessao` do backend); nome do paciente como link no
+  detalhe do agendamento. No `SUGESTOES.md`, a tela inicial estava prevista para depois
+  da F6; a DF4-5 a trouxe para a F4.
+- **DF4-6. Login por inatividade** (revisão da D2): validade de 30 minutos igual ao tempo
+  de inatividade, renovação na metade da validade enquanto há uso, saída por inatividade
+  com "Sua sessão foi encerrada por inatividade." e limite absoluto de 12 horas desde o
+  login. No F5, a tela entra pela renovação. A validade fica só na memória.
+
+**Decisões da revisão do plano (07/10/2026):** roteador de dados (`createBrowserRouter`,
+e `createMemoryRouter` nos testes); `validade_segundos` além do `expira_em`; F5 pela
+renovação; `paciente_nome_social` na lista de prontuários; `sem_sessao=true` só para os
+agendamentos do psicólogo logado; e-mail travado na reentrada; cabeçalho da sessão com as
+leituras não clínicas do agendamento e do paciente; autor do adendo e de quem finalizou
+pelo nome de quem está logado, ou "Outro usuário"; limite absoluto da sessão
+(`JWT_LIMITE_SESSAO_HORAS`, padrão 12).
+
+**Outros pontos da implementação:**
+
+- Com texto não salvo, o prontuário não deixa encerrar: "Salve as alterações antes de
+  encerrar.". Finalizar uma sessão com alterações salva o rascunho antes.
+- **O 409 nas telas clínicas não descarta o texto** (decisão do Erick, 07/10/2026; as
+  outras telas continuam com a DF2-5). No prontuário e na sessão, se o `atualizado_em`
+  mudou, o texto digitado fica na tela, com o aviso "Existe uma versão salva mais nova
+  deste registro, feita em outra janela. Seu texto foi mantido." e dois botões, cada um
+  com confirmação (`telas/prontuarios/AvisoVersaoMaisNova.tsx`): "Carregar a versão
+  salva", que substitui o texto da tela, e "Salvar meu texto mesmo assim" ("Seu texto vai
+  substituir a versão salva na outra janela. Deseja continuar?"), que salva com o
+  `atualizado_em` da versão mais nova, guardado na releitura do 409. Assim não há 409
+  repetido nem releituras repetidas. Se esse salvamento também for recusado (por
+  exemplo, a outra janela finalizou a sessão), aparece o `detalhe` do servidor, sem
+  reler de novo, e o texto continua na tela. Se o `atualizado_em` não mudou, é outro
+  conflito, e aparece só o `detalhe`.
+- A renovação fica fora do auxiliar `chamadas` dos testes, porque é a sessão, e não a
+  tela. Os testes de tela simulam a renovação do F5 pelo `simularApiLogado`.
+
+- **Tela de retorno depois do login:** fica só na memória do `ContextoAuth`, nunca no
+  armazenamento do navegador nem no estado da navegação. É guardada na sessão expirada e
+  na saída por inatividade, com o id de quem estava logado, e só vale se o login seguinte
+  devolver o mesmo id; senão, e sempre depois de "Sair", o login abre a tela inicial.
+  Antes, a `RotaProtegida` mandava a tela anterior no estado da navegação (`state.de`) e o
+  login voltava para ela sem conferir o usuário: depois de "Sair", a tela ainda montada
+  via o usuário nulo e redirecionava para o login levando o caminho dela, e quem entrasse
+  em seguida, mesmo outro usuário, caía na última tela do anterior.
+
+**Limitações conhecidas:**
+
+- **Falta ocupa o horário,** por regra do banco (registrada na F3.1).
+- **Texto digitado sem tecla:** a atividade é anotada por teclado, mouse, toque e rolagem.
+  Colar texto com o mouse conta pelo clique; um ditado por voz sem nenhum desses eventos
+  não conta. Nesse caso, com texto não salvo, a inatividade abre o diálogo de reentrada,
+  e o texto não se perde.
+- **Pontos em aberto, para decisão do Erick:** salvamento automático do rascunho,
+  exportar ou imprimir o prontuário e editor de texto rico.

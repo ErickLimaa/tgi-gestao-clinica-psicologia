@@ -18,9 +18,14 @@ class LoginPedido(BaseModel):
 
 
 class LoginResposta(BaseModel):
+    """Resposta do login e da renovação (DF4-6)."""
+
     token: str
     tipo: str = "Bearer"
     expira_em: datetime
+    # Duração do token a partir de agora, para o frontend não depender do relógio
+    # do computador. Nunca passa do limite absoluto da sessão.
+    validade_segundos: int
     usuario: UsuarioResposta
 
 

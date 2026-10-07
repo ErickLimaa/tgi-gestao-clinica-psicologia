@@ -5,21 +5,24 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { Link as LinkDoRoteador, useNavigate } from "react-router";
 import {
   Alert,
   Box,
   Button,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  Link,
   Stack,
   Typography,
 } from "@mui/material";
 import dayjs from "dayjs";
 
 import { cancelarPeloProfissional, confirmarAgendamento } from "../../api/agenda";
+import { criarSessao } from "../../api/clinico";
+import { useAuth } from "../../auth/ContextoAuth";
 import type { AgendamentoListado, Usuario } from "../../api/tipos";
 import { DialogoConfirmacao } from "../../componentes/DialogoConfirmacao";
 import { FUSO_CLINICA } from "../../utilitarios/datas";
@@ -27,10 +30,11 @@ import { NomePaciente } from "../pacientes/NomePaciente";
 import { DialogoDecisaoCobranca, DialogoRealizado } from "./DialogosCobranca";
 import type { TipoDecisao } from "./DialogosCobranca";
 import type { Botao } from "./permissoesAgenda";
-import { botoesDoDetalhe } from "./permissoesAgenda";
+import { acaoDeSessao, botoesDoDetalhe } from "./permissoesAgenda";
 import type { ResultadoOperacao } from "./resultado";
 import { comoErroApi } from "./resultado";
-import { CORES_SITUACAO, ROTULO_MODALIDADE, ROTULO_SITUACAO, situacaoDe } from "./status";
+import { ChipSituacaoAgendamento } from "./ChipSituacaoAgendamento";
+import { ROTULO_MODALIDADE, ROTULO_SITUACAO, situacaoDe } from "./status";
 
 const ROTULO_BOTAO: Record<Botao, string> = {
   editar: "Editar",
@@ -53,22 +57,6 @@ interface Props {
 }
 
 type Aberto = "cancelar_profissional" | "realizado" | TipoDecisao | null;
-
-export function ChipSituacaoAgendamento({ agendamento }: { agendamento: AgendamentoListado }) {
-  const situacao = situacaoDe(agendamento);
-  const cores = CORES_SITUACAO[situacao];
-  return (
-    <Chip
-      label={ROTULO_SITUACAO[situacao]}
-      size="small"
-      sx={{
-        bgcolor: cores.fundo,
-        color: cores.texto,
-        border: `1px ${cores.tracejado ? "dashed" : "solid"} ${cores.borda}`,
-      }}
-    />
-  );
-}
 
 function Dado({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
@@ -95,7 +83,23 @@ export function DialogoDetalheAgendamento({
   const [aberto, setAberto] = useState<Aberto>(null);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const { comReentrada } = useAuth();
+  const navegar = useNavigate();
   const botoes = botoesDoDetalhe(usuario, agendamento, agora);
+  const sessao = acaoDeSessao(usuario, agendamento);
+
+  /** Cria a sessão em rascunho e abre a página dela (DF4-2). */
+  async function registrarSessao() {
+    setOcupado(true);
+    setErro(null);
+    try {
+      const criada = await comReentrada(() => criarSessao(agendamento.id));
+      navegar(`/sessoes/${criada.id}`);
+    } catch (falha) {
+      setErro(comoErroApi(falha).detalhe);
+      setOcupado(false);
+    }
+  }
   const inicio = dayjs(agendamento.inicio).tz(FUSO_CLINICA);
   const fim = dayjs(agendamento.fim).tz(FUSO_CLINICA);
 
@@ -144,12 +148,15 @@ export function DialogoDetalheAgendamento({
           <Stack spacing={2}>
             {erro && aberto === null && <Alert severity="error">{erro}</Alert>}
             <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 2 }}>
-              <NomePaciente
-                paciente={{
-                  nome_completo: agendamento.paciente_nome_completo,
-                  nome_social: agendamento.paciente_nome_social,
-                }}
-              />
+              {/* Atalho para o cadastro do paciente (DF4-5, item 5) */}
+              <Link component={LinkDoRoteador} to={`/pacientes/${agendamento.paciente_id}`} underline="hover" color="inherit">
+                <NomePaciente
+                  paciente={{
+                    nome_completo: agendamento.paciente_nome_completo,
+                    nome_social: agendamento.paciente_nome_social,
+                  }}
+                />
+              </Link>
               <ChipSituacaoAgendamento agendamento={agendamento} />
             </Box>
             <Box
@@ -167,6 +174,16 @@ export function DialogoDetalheAgendamento({
           </Stack>
         </DialogContent>
         <DialogActions sx={{ flexWrap: "wrap", gap: 1 }}>
+          {sessao === "registrar" && (
+            <Button variant="contained" onClick={registrarSessao} disabled={ocupado}>
+              Registrar sessão
+            </Button>
+          )}
+          {sessao === "abrir" && agendamento.sessao_id && (
+            <Button variant="contained" component={LinkDoRoteador} to={`/sessoes/${agendamento.sessao_id}`}>
+              Abrir sessão
+            </Button>
+          )}
           {botoes.map((botao) => (
             <Button
               key={botao}

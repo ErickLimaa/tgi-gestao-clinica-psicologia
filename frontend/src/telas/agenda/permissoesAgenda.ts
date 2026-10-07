@@ -8,7 +8,7 @@
 // - Realizado, falta e cancelamento pelo paciente: só o psicólogo do
 //   atendimento, com ou sem acesso administrativo (V2).
 
-import type { Agendamento, Usuario } from "../../api/tipos";
+import type { Agendamento, AgendamentoListado, Usuario } from "../../api/tipos";
 import { emAberto } from "./status";
 import { paraRelogio } from "../../utilitarios/relogio";
 
@@ -61,4 +61,15 @@ export function podeArrastar(usuario: Usuario, agendamento: Agendamento, agora: 
     podeEscreverNaAgenda(usuario, agendamento.psicologo_id) &&
     paraRelogio(agendamento.inicio) > agora
   );
+}
+
+/**
+ * Registrar ou abrir a sessão (DF4-2): só o psicólogo do atendimento, só no
+ * realizado. O sessao_id vem do backend apenas para ele (minimização, F4).
+ */
+export function acaoDeSessao(usuario: Usuario, agendamento: AgendamentoListado): "registrar" | "abrir" | null {
+  if (agendamento.status !== "realizado" || !ehPsicologoDoAtendimento(usuario, agendamento)) {
+    return null;
+  }
+  return agendamento.sessao_id ? "abrir" : "registrar";
 }

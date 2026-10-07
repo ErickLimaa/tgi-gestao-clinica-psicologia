@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Link as LinkDoRoteador, useLocation, useNavigate, useParams } from "react-router";
+import { Link as LinkDoRoteador, useParams } from "react-router";
 import {
   Alert,
   Box,
@@ -24,23 +24,21 @@ import {
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
+import DescriptionIcon from "@mui/icons-material/Description";
 import EditIcon from "@mui/icons-material/Edit";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { desativarPaciente, excluirResponsavel, obterPaciente, reativarPaciente } from "../../api/pacientes";
 import type { PacienteDetalhe, Responsavel } from "../../api/tipos";
+import { useAuth } from "../../auth/ContextoAuth";
 import { DialogoConfirmacao } from "../../componentes/DialogoConfirmacao";
+import { useMensagens } from "../../componentes/Mensagens";
 import { formatarCpf } from "../../utilitarios/cpf";
 import { formatarData, formatarDataHora, idadeHoje } from "../../utilitarios/datas";
 import { formatarDinheiro } from "../../utilitarios/dinheiro";
 import { DialogoResponsavel } from "./DialogoResponsavel";
 import { NomePaciente } from "./NomePaciente";
 import { ROTULO_VINCULO } from "./vinculos";
-
-/** Estado da navegação vindo do formulário. Não vai para o endereço. */
-export interface EstadoDetalhe {
-  mensagem?: string;
-}
 
 function comoErroApi(falha: unknown): ErroApi {
   return falha instanceof ErroApi ? falha : new ErroApi(0, MENSAGEM_GENERICA);
@@ -56,27 +54,17 @@ type DialogoAberto = { responsavel: Responsavel | null } | null;
 
 export function TelaDetalhePaciente() {
   const { id } = useParams() as { id: string };
-  const local = useLocation();
-  const navegar = useNavigate();
+  const { usuario } = useAuth();
+  const { sucesso: avisarSucesso } = useMensagens();
 
   const [paciente, setPaciente] = useState<PacienteDetalhe | null>(null);
   const [erroAoCarregar, setErroAoCarregar] = useState<string | null>(null);
-  const [sucesso, setSucesso] = useState<string | null>(
-    () => (local.state as EstadoDetalhe | null)?.mensagem ?? null,
-  );
   const [erro, setErro] = useState<string | null>(null);
   const [confirmacao, setConfirmacao] = useState<Confirmacao | null>(null);
   const [erroConfirmacao, setErroConfirmacao] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [dialogo, setDialogo] = useState<DialogoAberto>(null);
 
-  // A mensagem do formulário é lida uma vez e sai do histórico, para não
-  // voltar num F5.
-  useEffect(() => {
-    if (local.state) {
-      navegar(local.pathname, { replace: true, state: null });
-    }
-  }, [local.state, local.pathname, navegar]);
 
   const carregar = useCallback(
     async (sinal?: AbortSignal) => {
@@ -102,12 +90,11 @@ export function TelaDetalhePaciente() {
 
   async function reativar() {
     setErro(null);
-    setSucesso(null);
     setOcupado(true);
     try {
       await reativarPaciente(id);
       await carregar();
-      setSucesso("Paciente reativado.");
+      avisarSucesso("Paciente reativado.");
     } catch (falha) {
       setErro(comoErroApi(falha).detalhe);
     } finally {
@@ -117,7 +104,6 @@ export function TelaDetalhePaciente() {
 
   function abrirConfirmacao(nova: Confirmacao) {
     setErro(null);
-    setSucesso(null);
     setErroConfirmacao(null);
     setConfirmacao(nova);
   }
@@ -131,10 +117,10 @@ export function TelaDetalhePaciente() {
     try {
       if (confirmacao.tipo === "desativar") {
         await desativarPaciente(id);
-        setSucesso("Paciente desativado.");
+        avisarSucesso("Paciente desativado.");
       } else {
         await excluirResponsavel(confirmacao.responsavel.id);
-        setSucesso("Responsável excluído.");
+        avisarSucesso("Responsável excluído.");
       }
       setConfirmacao(null);
       await carregar();
@@ -150,7 +136,7 @@ export function TelaDetalhePaciente() {
   async function aoSalvarResponsavel(mensagem: string) {
     setDialogo(null);
     setErro(null);
-    setSucesso(mensagem);
+    avisarSucesso(mensagem);
     await carregar();
   }
 
@@ -192,7 +178,18 @@ export function TelaDetalhePaciente() {
             <ChipSituacao ativo={paciente.ativo} />
           </Stack>
         </Box>
-        <Stack direction="row" spacing={1}>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", gap: 1 }}>
+          {/* Só para psicólogo (DF4-1); quem garante o acesso clínico é o backend. */}
+          {usuario?.perfil === "psicologo" && (
+            <Button
+              variant="outlined"
+              startIcon={<DescriptionIcon />}
+              component={LinkDoRoteador}
+              to={`/pacientes/${id}/prontuario`}
+            >
+              Prontuário
+            </Button>
+          )}
           <Button variant="outlined" startIcon={<EditIcon />} component={LinkDoRoteador} to={`/pacientes/${id}/editar`}>
             Editar
           </Button>
@@ -209,7 +206,6 @@ export function TelaDetalhePaciente() {
       </Box>
 
       <Stack spacing={2} sx={{ mb: 2 }}>
-        {sucesso && <Alert severity="success">{sucesso}</Alert>}
         {erro && <Alert severity="error">{erro}</Alert>}
         {erroAoCarregar && <Alert severity="error">{erroAoCarregar}</Alert>}
       </Stack>

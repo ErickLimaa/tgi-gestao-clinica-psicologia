@@ -155,7 +155,7 @@ describe("escolha de data e horário (DF3.1-3)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "08:00" }));
 
     expect(screen.getByText(/Termina às/).textContent).toBe("Termina às 08:50 (50 min)");
-    fireEvent.click(screen.getByRole("button", { name: "alterar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Alterar" }));
     digitarData("agendamento-fim", "08:30");
 
     await waitFor(() => expect(screen.getByText(/Termina às/).textContent).toBe("Termina às 08:30 (30 min)"));

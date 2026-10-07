@@ -241,3 +241,43 @@ Com um psicólogo com grade de segunda a sexta e pacientes ativos, como no teste
 7. **Assistente.** Se a chave do Groq estiver configurada, pergunte ao assistente os
    horários livres do mesmo dia e compare com a tela: os intervalos são os mesmos (a
    tela mostra os inícios de 30 em 30 minutos dentro deles).
+
+## Teste manual da F4 (prontuário, sessão e sessão por inatividade)
+
+Com o backend com `CHAVES_CRIPTOGRAFIA` configurada (sem ela, as telas clínicas
+respondem com o aviso do servidor) e um psicólogo com um atendimento já realizado.
+
+1. **Registrar a sessão.** Como psicólogo, na agenda, abra um atendimento realizado e
+   clique em "Registrar sessão". A página da sessão abre. Escreva os tópicos e a
+   evolução e clique em "Salvar rascunho": a mensagem "Rascunho salvo." aparece no canto
+   e some sozinha.
+2. **Sair sem salvar.** Escreva mais um pouco e clique em "Agenda" no menu: a tela
+   pergunta "Sair sem salvar?". Clique em "Cancelar" e continue na sessão. Tente também
+   fechar a aba: o navegador pede confirmação.
+3. **Finalizar e adendo.** Clique em "Finalizar" e leia o aviso; confirme. As anotações
+   em tópicos somem, e a evolução fica só para leitura, com quem finalizou. Acrescente
+   um adendo (há confirmação) e veja-o na lista.
+4. **Prontuário.** Abra o detalhe do paciente e clique em "Prontuário". Preencha a
+   demanda inicial e os objetivos e salve.
+5. **Encerrar e reabrir.** Registre outra sessão e deixe em rascunho. No prontuário,
+   tente encerrar: aparece a recusa do rascunho pendente. Finalize o rascunho, encerre
+   com o motivo "Alta" e depois reabra. O histórico de encerramentos continua lá.
+6. **Secretária.** Entre como secretária: o menu "Prontuários" e o botão "Prontuário"
+   não aparecem. Abra o endereço `/pacientes/<id>/prontuario` direto: aparece a recusa do
+   servidor.
+7. **Tela inicial.** Como psicólogo, veja os atendimentos de hoje e a lista de realizados
+   sem sessão, com "Registrar sessão". Como secretária, veja os atendimentos de hoje de
+   todos os psicólogos, com o nome de cada um.
+8. **Agenda.** Passe o mouse sobre um evento (ou chegue nele pelo Tab): o balão mostra
+   nome, horário, modalidade e status. No detalhe, o nome do paciente leva ao cadastro.
+9. **Inatividade.** Deixe o sistema parado por 30 minutos: a tela vai para o login com
+   "Sua sessão foi encerrada por inatividade.". Para testar mais rápido, ponha
+   `JWT_EXPIRACAO_MINUTOS=2` no `backend/.env`, reinicie o backend, entre de novo e
+   espere 2 minutos; depois, volte para 30. Repita com uma sessão aberta e texto não
+   salvo: em vez do login, abre o diálogo "Entrar novamente", com o e-mail travado; entre
+   e veja o texto continuar na tela.
+10. **Cifragem.** Pelo pgAdmin, abra a tabela `sessao`: as colunas de texto estão
+    cifradas (ilegíveis). Bom print para o artigo.
+11. **Navegador.** Nas ferramentas do navegador (F12), confira que o Session Storage tem
+    só `clinica.token`, o Local Storage no máximo `clinica.email`, e que nada do texto
+    clínico aparece no Console nem na barra de endereço.

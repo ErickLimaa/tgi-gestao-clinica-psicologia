@@ -1291,3 +1291,65 @@ def test_horarios_livres_exigem_data_valida(cliente, c):
     assert sem_data.status_code == 422
     assert invalida.status_code == 422
     assert invalida.json()["erros"][0]["campo"] == "data"
+
+
+# --------------------------------------------------------------------------
+# 12. Sessão na listagem (F4)
+# --------------------------------------------------------------------------
+
+
+def gravar_sessao(conexao, agendamento_id: str) -> str:
+    """Sessão em rascunho, sem conteúdo: basta o vínculo com o agendamento."""
+    with conexao.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO sessao (agendamento_id) VALUES (%s) RETURNING id", (agendamento_id,)
+        )
+        sessao_id = str(cursor.fetchone()["id"])
+    conexao.commit()
+    return sessao_id
+
+
+def listar_como(cliente, quem, **filtros) -> list[dict]:
+    resposta = cliente.get("/api/agendamentos", params=filtros, headers=token_de(quem))
+    assert resposta.status_code == 200, resposta.text
+    return resposta.json()
+
+
+def test_so_o_psicologo_do_agendamento_ve_o_sessao_id(cliente, conexao, c):
+    com_sessao = gravar_no_passado(conexao, c, status="realizado")
+    sessao_id = gravar_sessao(conexao, com_sessao["id"])
+    sem_sessao = gravar_no_passado(conexao, c, horas=5, status="realizado")
+
+    da_ana = {a["id"]: a["sessao_id"] for a in listar_como(cliente, c.ana)}
+    assert da_ana == {com_sessao["id"]: sessao_id, sem_sessao["id"]: None}
+
+    # Secretária, administrador, outro psicólogo e psicólogo com acesso
+    # administrativo veem a agenda da Ana, mas não se há sessão.
+    for quem in (c.secretaria, c.admin, c.bruno, c.carla):
+        lista = listar_como(cliente, quem, psicologo_id=str(c.ana["id"]))
+        assert {a["id"] for a in lista} == {com_sessao["id"], sem_sessao["id"]}
+        assert all(a["sessao_id"] is None for a in lista)
+
+
+def test_sem_sessao_traz_so_os_do_psicologo_logado_sem_sessao(cliente, conexao, c):
+    com_sessao = gravar_no_passado(conexao, c, status="realizado")
+    gravar_sessao(conexao, com_sessao["id"])
+    sem_sessao = gravar_no_passado(conexao, c, horas=5, status="realizado")
+    gravar_no_passado(conexao, c, horas=3, status="realizado", psicologo=c.bruno)
+
+    da_ana = listar_como(cliente, c.ana, status="realizado", sem_sessao="true")
+    assert [a["id"] for a in da_ana] == [sem_sessao["id"]]
+
+    # Mesmo pedindo a agenda da Ana, o filtro vale só para os do psicólogo logado
+    assert listar_como(cliente, c.bruno, psicologo_id=str(c.ana["id"]), sem_sessao="true") == []
+    assert listar_como(cliente, c.secretaria, sem_sessao="true") == []
+
+
+def test_sessao_id_so_na_listagem(cliente, conexao, c):
+    criado = agendar_ok(cliente, c, local(SEGUNDA, "09:00"), quem=c.ana)
+    lido = cliente.get(f"/api/agendamentos/{criado['id']}", headers=token_de(c.ana)).json()
+    confirmado = acao(cliente, criado["id"], "confirmar", c.ana).json()
+
+    for resposta in (criado, lido, confirmado):
+        assert "sessao_id" not in resposta
+    assert listar_como(cliente, c.ana)[0]["sessao_id"] is None

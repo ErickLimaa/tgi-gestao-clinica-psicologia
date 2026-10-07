@@ -25,6 +25,7 @@ import { listarHorarios } from "../../api/configuracao";
 import type { AgendamentoListado, HorarioAtendimento, Psicologo, Usuario } from "../../api/tipos";
 import { listarPsicologos } from "../../api/usuarios";
 import { useAuth } from "../../auth/ContextoAuth";
+import { useMensagens } from "../../componentes/Mensagens";
 import { agoraNoRelogio, doRelogio } from "../../utilitarios/relogio";
 import type { Visao } from "./CalendarioAgenda";
 import { CalendarioAgenda } from "./CalendarioAgenda";
@@ -69,7 +70,9 @@ function Agenda({ usuario }: { usuario: Usuario }) {
   const [erro, setErro] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
   const [mostrarCancelados, setMostrarCancelados] = useState(false);
-  const [mensagem, setMensagem] = useState<{ texto: string; severidade: "success" | "warning" } | null>(null);
+  // Sucesso vai para o Snackbar (DF4-5); o aviso, como o 409 do arraste, fica fixo.
+  const [avisoFixo, setAvisoFixo] = useState<string | null>(null);
+  const { sucesso } = useMensagens();
   const [avisoGoogle, setAvisoGoogle] = useState(false);
   const [formulario, setFormulario] = useState<ModoFormulario | null>(null);
   const [detalhe, setDetalhe] = useState<AgendamentoListado | null>(null);
@@ -152,7 +155,12 @@ function Agenda({ usuario }: { usuario: Usuario }) {
     setFormulario(null);
     setDetalhe(null);
     setRemarcacao(null);
-    setMensagem({ texto: resultado.mensagem, severidade: resultado.severidade ?? "success" });
+    if (resultado.severidade === "warning") {
+      setAvisoFixo(resultado.mensagem);
+    } else {
+      setAvisoFixo(null);
+      sucesso(resultado.mensagem);
+    }
     setAvisoGoogle(falhouNoGoogle(resultado.google));
     // Depois de qualquer operação, o período é lido de novo.
     setVersao((atual) => atual + 1);
@@ -213,9 +221,9 @@ function Agenda({ usuario }: { usuario: Usuario }) {
       </Stack>
 
       <Stack spacing={2} sx={{ mb: 2 }}>
-        {mensagem && (
-          <Alert severity={mensagem.severidade} onClose={() => setMensagem(null)}>
-            {mensagem.texto}
+        {avisoFixo && (
+          <Alert severity="warning" onClose={() => setAvisoFixo(null)}>
+            {avisoFixo}
           </Alert>
         )}
         {avisoGoogle && (

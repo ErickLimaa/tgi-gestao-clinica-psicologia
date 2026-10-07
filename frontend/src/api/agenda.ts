@@ -8,14 +8,19 @@ import type {
   Frequencia,
   IntervaloLivre,
   Modalidade,
+  StatusAgendamento,
   SugestaoCobranca,
 } from "./tipos";
 
 export interface FiltroAgenda {
-  psicologo_id: string;
+  /** Sem ele, todos os psicólogos (a tela inicial da secretária). */
+  psicologo_id?: string;
   /** Período semiaberto: início a partir de `de` e antes de `ate` (D-E6-8). */
-  de: string;
-  ate: string;
+  de?: string;
+  ate?: string;
+  status?: StatusAgendamento;
+  /** Só os agendamentos do psicólogo logado ainda sem sessão (F4). */
+  sem_sessao?: boolean;
 }
 
 export interface DadosAgendamento {
@@ -39,7 +44,12 @@ export interface DadosCobranca {
 }
 
 export function listarAgendamentos(filtro: FiltroAgenda, sinal?: AbortSignal): Promise<AgendamentoListado[]> {
-  const parametros = new URLSearchParams({ psicologo_id: filtro.psicologo_id, de: filtro.de, ate: filtro.ate });
+  const parametros = new URLSearchParams();
+  for (const [chave, valor] of Object.entries(filtro)) {
+    if (valor !== undefined) {
+      parametros.set(chave, String(valor));
+    }
+  }
   return requisicao<AgendamentoListado[]>("GET", `/api/agendamentos?${parametros.toString()}`, { sinal });
 }
 

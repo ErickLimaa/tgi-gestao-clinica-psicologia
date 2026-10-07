@@ -8,7 +8,7 @@
 // O visual segue a DF3.1-1: cabeçalho próprio, linhas de 44 px por meia hora,
 // cartão claro com a faixa na cor do status e o dia de hoje em verde-claro.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import FullCalendar from "@fullcalendar/react";
 import type { DayHeaderContentArg, EventContentArg } from "@fullcalendar/core";
@@ -16,15 +16,15 @@ import ptBrLocale from "@fullcalendar/core/locales/pt-br";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import timeGridPlugin from "@fullcalendar/timegrid";
-import { Box, Typography } from "@mui/material";
+import { Box, Tooltip, Typography } from "@mui/material";
 import PersonIcon from "@mui/icons-material/Person";
 import VideocamIcon from "@mui/icons-material/Videocam";
 
-import { dataDoRelogio, paraRelogio, relogioDaData } from "../../utilitarios/relogio";
+import { dataDoRelogio, formatarRelogio, paraRelogio, relogioDaData } from "../../utilitarios/relogio";
 import { CabecalhoAgenda } from "./CabecalhoAgenda";
 import type { BlocoDeExpediente, DadosDoEvento, EventoDoCalendario, FaixaDeHoras, SoltarEvento } from "./eventos";
 import { nomePrincipal, selecaoPermitida } from "./eventos";
-import { CORES_SITUACAO, FUNDO_HOJE, ROTULO_SITUACAO, situacaoDe, TEXTO_CARTAO } from "./status";
+import { CORES_SITUACAO, FUNDO_HOJE, ROTULO_MODALIDADE, ROTULO_SITUACAO, situacaoDe, TEXTO_CARTAO } from "./status";
 import type { TipoDeVisao } from "./titulo";
 import { cabecalhoDaColuna, tituloDoPeriodo } from "./titulo";
 
@@ -65,8 +65,34 @@ function minutosEntre(inicio: string, fim: string): number {
   return (Date.parse(`${fim}Z`) - Date.parse(`${inicio}Z`)) / 60_000;
 }
 
+/** Balão do evento (DF4-5, item 3): nome completo, horário, modalidade e status. */
+function TextoDoBalao({ dados }: { dados: DadosDoEvento }) {
+  const { agendamento } = dados;
+  const inicio = paraRelogio(agendamento.inicio);
+  const fim = paraRelogio(agendamento.fim);
+  return (
+    <Box sx={{ py: 0.5 }}>
+      <Typography component="div" sx={{ fontSize: "0.875rem", fontWeight: 700 }}>
+        {nomePrincipal(agendamento)}
+      </Typography>
+      {agendamento.paciente_nome_social && (
+        <Typography component="div" sx={{ fontSize: "0.8125rem" }}>
+          {agendamento.paciente_nome_completo}
+        </Typography>
+      )}
+      <Typography component="div" sx={{ fontSize: "0.8125rem" }}>
+        {formatarRelogio(inicio)} às {hora(fim)}
+      </Typography>
+      <Typography component="div" sx={{ fontSize: "0.8125rem" }}>
+        {ROTULO_MODALIDADE[agendamento.modalidade]} · {ROTULO_SITUACAO[situacaoDe(agendamento)]}
+      </Typography>
+    </Box>
+  );
+}
+
 function ConteudoEvento({ arg }: { arg: EventContentArg }) {
-  const { agendamento } = arg.event.extendedProps as DadosDoEvento;
+  const dados = arg.event.extendedProps as DadosDoEvento;
+  const { agendamento } = dados;
   const situacao = situacaoDe(agendamento);
   const cores = CORES_SITUACAO[situacao];
   const noMes = arg.view.type === "dayGridMonth";
@@ -74,26 +100,59 @@ function ConteudoEvento({ arg }: { arg: EventContentArg }) {
   const fim = paraRelogio(agendamento.fim);
   const comStatus = !noMes && minutosEntre(inicio, fim) >= MINUTOS_PARA_TERCEIRA_LINHA;
   const Icone = agendamento.modalidade === "online" ? VideocamIcon : PersonIcon;
+  const conteudo = useRef<HTMLDivElement>(null);
+  const [balaoAberto, setBalaoAberto] = useState(false);
+
+  // O balão abre pelo mouse e pelo foco do teclado no evento inteiro, que é o
+  // elemento focável do FullCalendar (o <a> em volta deste conteúdo).
+  useEffect(() => {
+    const evento = conteudo.current?.closest<HTMLElement>(".fc-event");
+    if (!evento) {
+      return;
+    }
+    const abrir = () => setBalaoAberto(true);
+    const fechar = () => setBalaoAberto(false);
+    const fecharNoEsc = (tecla: KeyboardEvent) => tecla.key === "Escape" && fechar();
+    evento.addEventListener("mouseenter", abrir);
+    evento.addEventListener("mouseleave", fechar);
+    evento.addEventListener("focus", abrir);
+    evento.addEventListener("blur", fechar);
+    evento.addEventListener("keydown", fecharNoEsc);
+    return () => {
+      evento.removeEventListener("mouseenter", abrir);
+      evento.removeEventListener("mouseleave", fechar);
+      evento.removeEventListener("focus", abrir);
+      evento.removeEventListener("blur", fechar);
+      evento.removeEventListener("keydown", fecharNoEsc);
+    };
+  }, []);
+
   return (
-    <Box sx={{ position: "relative", height: "100%", overflow: "hidden", pl: "10px", pr: 0.5, py: 0.25, color: TEXTO_CARTAO }}>
-      {!cores.tracejado && (
-        <Box aria-hidden sx={{ position: "absolute", left: 0, top: 0, bottom: 0, width: "4px", bgcolor: cores.fundo }} />
-      )}
-      <Typography component="div" noWrap sx={{ fontSize: "0.8rem", fontWeight: 700, lineHeight: 1.3 }}>
-        {nomePrincipal(agendamento)}
-      </Typography>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: "0.75rem", lineHeight: 1.3 }}>
-        <Icone aria-hidden sx={{ fontSize: "0.85rem" }} />
-        <span>
-          {hora(inicio)} – {hora(fim)}
-        </span>
-      </Box>
-      {comStatus && (
-        <Typography component="div" noWrap sx={{ fontSize: "0.7rem", lineHeight: 1.3, mt: 0.25 }}>
-          {ROTULO_SITUACAO[situacao]}
+    <Tooltip open={balaoAberto} title={<TextoDoBalao dados={dados} />} placement="top" arrow disableInteractive>
+      <Box
+        ref={conteudo}
+        sx={{ position: "relative", height: "100%", overflow: "hidden", pl: "10px", pr: 0.5, py: 0.25, color: TEXTO_CARTAO }}
+      >
+        {!cores.tracejado && (
+          <Box aria-hidden sx={{ position: "absolute", left: 0, top: 0, bottom: 0, width: "4px", bgcolor: cores.fundo }} />
+        )}
+        {/* Texto maior que na F3.1 (DF4-5, item 2), sem perder o atendimento de 30 minutos. */}
+        <Typography component="div" noWrap sx={{ fontSize: "0.875rem", fontWeight: 700, lineHeight: 1.25 }}>
+          {nomePrincipal(agendamento)}
         </Typography>
-      )}
-    </Box>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, fontSize: "0.8125rem", lineHeight: 1.25 }}>
+          <Icone aria-hidden sx={{ fontSize: "0.95rem" }} />
+          <span>
+            {hora(inicio)} – {hora(fim)}
+          </span>
+        </Box>
+        {comStatus && (
+          <Typography component="div" noWrap sx={{ fontSize: "0.75rem", lineHeight: 1.25, mt: 0.25 }}>
+            {ROTULO_SITUACAO[situacao]}
+          </Typography>
+        )}
+      </Box>
+    </Tooltip>
   );
 }
 
