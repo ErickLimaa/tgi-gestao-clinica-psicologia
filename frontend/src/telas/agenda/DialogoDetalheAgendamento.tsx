@@ -1,0 +1,211 @@
+// Detalhe do agendamento, ao clicar num evento. Os botões seguem o perfil e o
+// status (permissoesAgenda.ts), só como conveniência: quem garante é o backend.
+// Confirmar vai direto; cancelar pelo profissional pede confirmação simples;
+// realizado, falta e cancelamento pelo paciente abrem os diálogos de cobrança.
+
+import { useState } from "react";
+import type { ReactNode } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Stack,
+  Typography,
+} from "@mui/material";
+import dayjs from "dayjs";
+
+import { cancelarPeloProfissional, confirmarAgendamento } from "../../api/agenda";
+import type { AgendamentoListado, Usuario } from "../../api/tipos";
+import { DialogoConfirmacao } from "../../componentes/DialogoConfirmacao";
+import { FUSO_CLINICA } from "../../utilitarios/datas";
+import { NomePaciente } from "../pacientes/NomePaciente";
+import { DialogoDecisaoCobranca, DialogoRealizado } from "./DialogosCobranca";
+import type { TipoDecisao } from "./DialogosCobranca";
+import type { Botao } from "./permissoesAgenda";
+import { botoesDoDetalhe } from "./permissoesAgenda";
+import type { ResultadoOperacao } from "./resultado";
+import { comoErroApi } from "./resultado";
+import { CORES_SITUACAO, ROTULO_MODALIDADE, ROTULO_SITUACAO, situacaoDe } from "./status";
+
+const ROTULO_BOTAO: Record<Botao, string> = {
+  editar: "Editar",
+  confirmar: "Confirmar",
+  realizado: "Realizado",
+  falta: "Falta",
+  cancelar_paciente: "Cancelar pelo paciente",
+  cancelar_profissional: "Cancelar pelo profissional",
+};
+
+interface Props {
+  agendamento: AgendamentoListado;
+  usuario: Usuario;
+  nomeDoPsicologo: string;
+  /** Hora de relógio da clínica. */
+  agora: string;
+  aoEditar: () => void;
+  aoConcluir: (resultado: ResultadoOperacao) => void;
+  aoFechar: () => void;
+}
+
+type Aberto = "cancelar_profissional" | "realizado" | TipoDecisao | null;
+
+export function ChipSituacaoAgendamento({ agendamento }: { agendamento: AgendamentoListado }) {
+  const situacao = situacaoDe(agendamento);
+  const cores = CORES_SITUACAO[situacao];
+  return (
+    <Chip
+      label={ROTULO_SITUACAO[situacao]}
+      size="small"
+      sx={{
+        bgcolor: cores.fundo,
+        color: cores.texto,
+        border: `1px ${cores.tracejado ? "dashed" : "solid"} ${cores.borda}`,
+      }}
+    />
+  );
+}
+
+function Dado({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return (
+    <>
+      <Typography component="dt" color="text.secondary">
+        {rotulo}
+      </Typography>
+      <Typography component="dd" sx={{ m: 0 }}>
+        {children}
+      </Typography>
+    </>
+  );
+}
+
+export function DialogoDetalheAgendamento({
+  agendamento,
+  usuario,
+  nomeDoPsicologo,
+  agora,
+  aoEditar,
+  aoConcluir,
+  aoFechar,
+}: Props) {
+  const [aberto, setAberto] = useState<Aberto>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const botoes = botoesDoDetalhe(usuario, agendamento, agora);
+  const inicio = dayjs(agendamento.inicio).tz(FUSO_CLINICA);
+  const fim = dayjs(agendamento.fim).tz(FUSO_CLINICA);
+
+  async function confirmar() {
+    setOcupado(true);
+    setErro(null);
+    try {
+      await confirmarAgendamento(agendamento.id);
+      aoConcluir({ mensagem: "Agendamento confirmado." });
+    } catch (falha) {
+      setErro(comoErroApi(falha).detalhe);
+      setOcupado(false);
+    }
+  }
+
+  async function cancelarProfissional() {
+    setOcupado(true);
+    setErro(null);
+    try {
+      const cancelado = await cancelarPeloProfissional(agendamento.id);
+      aoConcluir({ mensagem: "Agendamento cancelado pelo profissional.", google: [cancelado.google] });
+    } catch (falha) {
+      setErro(comoErroApi(falha).detalhe);
+      setOcupado(false);
+    }
+  }
+
+  function clicar(botao: Botao) {
+    setErro(null);
+    if (botao === "editar") {
+      aoEditar();
+    } else if (botao === "confirmar") {
+      void confirmar();
+    } else if (botao === "cancelar_paciente") {
+      setAberto("cancelamento_paciente");
+    } else {
+      setAberto(botao);
+    }
+  }
+
+  return (
+    <>
+      <Dialog open onClose={ocupado ? undefined : aoFechar} aria-labelledby="dialogo-detalhe-titulo" maxWidth="sm" fullWidth>
+        <DialogTitle id="dialogo-detalhe-titulo">Agendamento</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2}>
+            {erro && aberto === null && <Alert severity="error">{erro}</Alert>}
+            <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 2 }}>
+              <NomePaciente
+                paciente={{
+                  nome_completo: agendamento.paciente_nome_completo,
+                  nome_social: agendamento.paciente_nome_social,
+                }}
+              />
+              <ChipSituacaoAgendamento agendamento={agendamento} />
+            </Box>
+            <Box
+              component="dl"
+              sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "140px 1fr" }, columnGap: 2, rowGap: 1, m: 0 }}
+            >
+              <Dado rotulo="Psicólogo">{nomeDoPsicologo}</Dado>
+              <Dado rotulo="Data">{inicio.format("dddd, DD/MM/YYYY")}</Dado>
+              <Dado rotulo="Horário">
+                {inicio.format("HH:mm")} às {fim.format("HH:mm")}
+              </Dado>
+              <Dado rotulo="Modalidade">{ROTULO_MODALIDADE[agendamento.modalidade]}</Dado>
+              <Dado rotulo="Situação">{ROTULO_SITUACAO[situacaoDe(agendamento)]}</Dado>
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ flexWrap: "wrap", gap: 1 }}>
+          {botoes.map((botao) => (
+            <Button
+              key={botao}
+              onClick={() => clicar(botao)}
+              disabled={ocupado}
+              color={botao.startsWith("cancelar") || botao === "falta" ? "error" : "primary"}
+              variant={botao === "realizado" || botao === "confirmar" ? "contained" : "outlined"}
+            >
+              {ROTULO_BOTAO[botao]}
+            </Button>
+          ))}
+          <Button onClick={aoFechar} disabled={ocupado}>
+            Fechar
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <DialogoConfirmacao
+        aberto={aberto === "cancelar_profissional"}
+        titulo="Cancelar pelo profissional"
+        mensagem="O horário fica livre, e o atendimento não é cobrado."
+        rotuloConfirmar="Cancelar agendamento"
+        perigoso
+        ocupado={ocupado}
+        erro={aberto === "cancelar_profissional" ? erro : null}
+        aoConfirmar={cancelarProfissional}
+        aoCancelar={() => setAberto(null)}
+      />
+      {aberto === "realizado" && (
+        <DialogoRealizado agendamento={agendamento} aoConcluir={aoConcluir} aoFechar={() => setAberto(null)} />
+      )}
+      {(aberto === "falta" || aberto === "cancelamento_paciente") && (
+        <DialogoDecisaoCobranca
+          agendamento={agendamento}
+          tipo={aberto}
+          aoConcluir={aoConcluir}
+          aoFechar={() => setAberto(null)}
+        />
+      )}
+    </>
+  );
+}

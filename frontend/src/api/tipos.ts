@@ -93,3 +93,84 @@ export interface DadosPaciente {
   contato_emergencia_telefone: string | null;
   valor_sessao_acordado: string | null;
 }
+
+export type StatusAgendamento = "agendado" | "confirmado" | "realizado" | "cancelado" | "falta";
+export type Modalidade = "presencial" | "online";
+export type OrigemCancelamento = "paciente" | "profissional";
+export type Frequencia = "semanal" | "quinzenal";
+
+/** SincronizacaoGoogle, de app/modulos/integracoes/schemas.py (D-E10-7). */
+export interface SincronizacaoGoogle {
+  situacao: "sincronizado" | "falhou" | "sem_integracao";
+  motivo?: string | null;
+}
+
+/** AgendamentoResposta, de app/modulos/agenda/schemas.py. */
+export interface Agendamento {
+  id: string;
+  paciente_id: string;
+  psicologo_id: string;
+  inicio: string;
+  fim: string;
+  modalidade: Modalidade;
+  status: StatusAgendamento;
+  cancelado_em: string | null;
+  origem_cancelamento: OrigemCancelamento | null;
+  grupo_recorrencia_id: string | null;
+  criado_em: string;
+  atualizado_em: string;
+  cobranca_id: string | null;
+  /** Só em criar, série, alterar e cancelar. */
+  google?: SincronizacaoGoogle | null;
+}
+
+/** AgendamentoListado: o item da listagem traz o nome do paciente (DF3-6). */
+export interface AgendamentoListado extends Agendamento {
+  paciente_nome_completo: string;
+  paciente_nome_social: string | null;
+}
+
+/** Item de "ocorrencias" na série recusada (D-E6-6). */
+export interface OcorrenciaRecusada {
+  inicio: string;
+  motivo: string;
+}
+
+/** PsicologoResumo, de GET /api/usuarios/psicologos (DF3-7). */
+export interface Psicologo {
+  id: string;
+  nome: string;
+}
+
+/** ConfiguracaoResposta, de app/modulos/configuracao/schemas.py. */
+export interface ConfiguracaoAtendimento {
+  id: string;
+  psicologo_id: string;
+  duracao_sessao_minutos: number;
+  antecedencia_cancelamento_horas: number;
+  cobra_cancelamento_tardio: boolean;
+  cobra_falta: boolean;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+/** HorarioResposta. Dia da semana ISO (1 = segunda) e horas como "08:00:00". */
+export interface HorarioAtendimento {
+  id: string;
+  psicologo_id: string;
+  dia_semana: number;
+  hora_inicio: string;
+  hora_fim: string;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+/** SugestaoResposta, de GET /api/agendamentos/{id}/sugestao-cobranca (D-E8-3). */
+export interface SugestaoCobranca {
+  valor_sugerido: string | null;
+  cobra_falta: boolean | null;
+  cobra_cancelamento_tardio: boolean | null;
+  antecedencia_cancelamento_horas: number | null;
+  falta: { cobrar: boolean };
+  cancelamento_pelo_paciente: { tardio: boolean | null; cobrar: boolean };
+}

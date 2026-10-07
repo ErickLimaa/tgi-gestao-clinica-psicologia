@@ -15,6 +15,10 @@ import {
 import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL, MAE, MENOR } from "../../testes/pacientes";
 import type { PacienteDetalhe, Responsavel } from "../../api/tipos";
 
+// As telas são carregadas sob demanda (DF3-5). Importá-las aqui faz o Vitest
+// prepará-las antes dos testes, e o import() da rota fica imediato.
+import "./TelaDetalhePaciente";
+
 const INATIVO: PacienteDetalhe = {
   ...ADULTO,
   ativo: false,

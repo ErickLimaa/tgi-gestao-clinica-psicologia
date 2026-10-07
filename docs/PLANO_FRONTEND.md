@@ -136,7 +136,7 @@ commit, como no backend.
 | **F1** (concluída) | Base: projeto Vite com TypeScript, MUI com tema e português, roteamento, camada de acesso à API (token, erros, 401), login, layout com menu por perfil e tela inicial |
 | **RS** (concluída) | Recuperação de senha por e-mail, no backend e no frontend: telas `/esqueci-senha` e `/redefinir-senha` (`docs/ETAPA_RECUPERACAO_SENHA.md`) |
 | **F2** (concluída) | Pacientes e responsáveis: lista com busca, cadastro, detalhe, edição, desativar e reativar, e responsáveis legais (`docs/ETAPA_F2.md`; decisões na seção 9) |
-| **F3** | Agenda: calendário, criar, editar, recorrência e transições, inclusive a decisão de cobrança com a sugestão |
+| **F3** (concluída) | Agenda: calendário, criar, editar, recorrência, remarcar arrastando e transições, inclusive a decisão de cobrança com a sugestão; divisão do pacote por tela (`docs/ETAPA_F3.md`; decisões na seção 10) |
 | **F4** | Prontuário e sessões |
 | **F5** | Financeiro |
 | **F6** | Configuração, horários, integração com o Google, usuários e auditoria |
@@ -302,3 +302,81 @@ parâmetro de consulta, e o log de acesso do servidor grava o endereço
 completo, com o nome ou o CPF buscado. Em desenvolvimento, o log fica só na
 máquina. Na publicação, desligar o log de acesso ou não gravar o parâmetro de
 busca.
+
+---
+
+## 10. Decisões da Etapa F3 (agenda)
+
+Aprovadas pelo Erick em 06/10/2026. Especificação em `docs/ETAPA_F3.md`. Entraram os
+cinco pacotes do FullCalendar, aprovados na F-3, e duas mudanças pequenas no backend
+(DF3-6 e DF3-7, versão `0.16.0`).
+
+- **DF3-1. Fuso sem plugin.** O FullCalendar roda com `timeZone="UTC"` e recebe a
+  "hora de relógio" de São Paulo, sem deslocamento: mostra os números como vieram,
+  em qualquer computador. Na volta, a hora de relógio é lida no fuso da clínica e vai
+  à API com o deslocamento. O "agora" do calendário também vem em hora de relógio.
+  As funções ficam em `src/utilitarios/relogio.ts`, testadas com o ambiente em UTC.
+  Os seletores de data e hora do formulário recebem `timezone="America/Sao_Paulo"`.
+- **DF3-2. Uma agenda por vez.** O psicólogo vê a própria. A secretária e o
+  administrador escolhem o psicólogo num seletor; a escolha fica só no estado da tela.
+- **DF3-3. Remarcar arrastando, com confirmação** (decisão do Erick, 06/10/2026). Ao
+  soltar, um diálogo mostra "De" e "Para" e só então envia o `PATCH` com início, fim
+  (mesma duração) e `atualizado_em`. Cancelar, ou qualquer erro, devolve o evento ao
+  lugar. Sem redimensionar pela borda. Arrastar só para quem edita aquele agendamento,
+  em `agendado` ou `confirmado` e no futuro. O 409 segue a DF2-5.
+- **DF3-4. Cancelados escondidos por padrão,** com a caixa "Mostrar cancelados".
+- **DF3-5. Divisão do pacote por tela,** com `React.lazy` e `Suspense`. O FullCalendar
+  fica só no pedaço da agenda (conferido no `src/pacote.test.ts` e no `npm run build`).
+- **DF3-6. Nome do paciente só na listagem** do backend (`SQL_LISTAR` e
+  `AgendamentoListado`), sem tocar no `COLUNAS` nem na IA.
+- **DF3-7. `GET /api/usuarios/psicologos`,** só `id` e `nome` de psicólogos ativos, para
+  qualquer usuário logado.
+- **DF3-8. FullCalendar 6.1.21,** fixo nos cinco pacotes (`@fullcalendar/react`,
+  `core`, `daygrid`, `timegrid` e `interaction`). A 7.1.1 saiu no próprio dia 06/10 e
+  exige duas bibliotecas novas (`temporal-polyfill` e `@full-ui/headless-calendar`).
+  A 6.1.21 traz, dentro do `@fullcalendar/core`, o `preact` como dependência interna;
+  nenhum código do projeto o importa.
+- **DF3-9. Psicólogo com `acesso_administrativo` vê o seletor,** começando na própria
+  agenda, e, na agenda de outro, tem os botões da secretária (D-E6-7). Realizado, falta
+  e cancelamento pelo paciente continuam só do psicólogo do atendimento.
+- **DF3-10. Cores dos status,** sempre com o texto junto (no detalhe e no rótulo
+  acessível do evento): Agendado `#207A71`, Confirmado `#1565C0`, Realizado `#5F7A76`
+  e Falta `#B85C00`, com texto branco a pelo menos 4,5:1; cancelados em cinza claro
+  `#F1F3F4`, com borda tracejada e texto escuro.
+
+**Onde ficam:**
+
+| Onde | O quê |
+|---|---|
+| `src/utilitarios/relogio.ts` | Conversão da DF3-1 |
+| `src/componentes/CampoBuscaPaciente.tsx` | Busca de paciente ativo com sugestões, sem CPF, para a agenda, o financeiro e o assistente |
+| `src/telas/agenda/status.ts` | Rótulos e cores dos status |
+| `src/telas/agenda/permissoesAgenda.ts` | A matriz de botões e quem arrasta, em funções puras |
+| `src/telas/agenda/eventos.ts` | Agendamento para evento, grade para expediente, faixa de horas e o arraste |
+| `src/telas/agenda/sugestao.ts` e `recorrencia.ts` | Motivo da sugestão de cobrança e quantidade de ocorrências da série |
+| `src/api/agenda.ts`, `usuarios.ts` e `configuracao.ts` | As rotas usadas pela agenda |
+
+**Outros pontos da implementação:**
+
+- **Seleção e arraste:** só dentro da grade (`selectConstraint` e `eventConstraint`
+  em `businessHours`) e no futuro. No mês, clicar num dia abre o dia. É ajuda; quem
+  recusa é o backend.
+- **Motivo da sugestão:** montado na tela a partir dos campos da sugestão, como "A
+  configuração prevê cobrança de falta." ou "Cancelamento com menos de 24 horas de
+  antecedência.". Sem configuração: "O psicólogo não tem configuração de
+  atendimento.".
+- **Valor no realizado:** pré-preenchido com o `valor_sugerido` da mesma rota de
+  sugestão.
+- **Aviso do Google:** só quando alguma resposta traz `falhou`, inclusive numa
+  ocorrência da série.
+- O `DialogoConfirmacao` ganhou o modo `somenteFechar`, usado depois do erro no
+  arraste, quando o evento já voltou ao lugar.
+- **Testes:** cada teste tem até 30 s (`testTimeout` no `vite.config.ts`), porque os
+  de tela são lentos no jsdom com a suíte em paralelo. Os testes esperam a tela
+  aparecer, já que ela é carregada sob demanda, e acham os eventos do calendário pelo
+  `aria-label`, com seletor, porque a busca por papel é lenta com a grade inteira. O
+  arraste de verdade não roda no jsdom: a lógica é testada pelo `remarcacaoDoArraste`
+  e pelo `DialogoRemarcar`.
+
+**Em aberto, para decisão do Erick:** operações sobre a série inteira (cancelar esta e
+as próximas) e redimensionar o evento pela borda.

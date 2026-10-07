@@ -87,7 +87,7 @@ Confere os tipos do TypeScript e gera a versão de produção em `dist/`.
    - A barra superior mostra o ícone e o nome MindCare, o seu nome e o botão
      "Sair".
    - A tela inicial diz "Você entrou como Administrador, com acesso administrativo.".
-   - O menu lateral mostra "Início" e "Pacientes", que todos os perfis veem.
+   - O menu lateral mostra "Início", "Agenda" e "Pacientes", que todos os perfis veem.
      As próximas etapas acrescentam as telas de cada perfil, e o menu passa a
      variar.
 6. Aperte F5: você continua logado na mesma tela.
@@ -166,3 +166,51 @@ use nomes e CPFs inventados.
     `clinica.email`. Na aba Console, nenhum dado de paciente aparece. Na barra
     de endereço, só aparecem `/pacientes`, `/pacientes/novo` e o código do
     paciente (o UUID), nunca nome nem CPF.
+
+## Teste manual da F3 (agenda)
+
+Antes, tenha um psicólogo com grade de horários cadastrada e pacientes ativos. A
+grade e a configuração ainda não têm tela (entram na F6): cadastre pela documentação
+da API, em `http://127.0.0.1:8000/docs`, nas rotas `PUT
+/api/usuarios/{id}/configuracao` e `POST /api/usuarios/{id}/horarios`.
+
+1. **Como secretária**, abra "Agenda" no menu e escolha o psicólogo no seletor. A
+   semana abre com a grade dele em branco e o resto acinzentado. A barra de endereço
+   fica em `/agenda`.
+   - Clique num horário livre dentro da grade: o formulário abre com o início
+     preenchido e o fim calculado pela duração da configuração. Escolha o paciente
+     pelo nome (as sugestões mostram nome e nascimento, nunca o CPF), a modalidade, e
+     salve.
+   - Tente clicar fora da grade e num horário que já passou: nada abre.
+   - Crie uma série semanal com "Repetir" e uma data final; antes de salvar, aparece
+     quantos agendamentos serão criados.
+   - Crie uma série que colida com um agendamento existente: a recusa lista cada data
+     com o motivo, e nada é gravado.
+   - Clique num evento e em "Editar"; mude o horário ou a modalidade e salve.
+   - Arraste um evento para outro horário. No diálogo "De/Para", clique em
+     "Cancelar": o evento volta. Arraste de novo e confirme: o evento fica no novo
+     horário.
+   - Arraste um evento para cima de outro agendamento e confirme: aparece a recusa, e
+     o evento volta ao lugar.
+   - Confirme um agendamento e cancele outro pelo profissional.
+   - Confira que, no detalhe, não aparecem "Falta", "Realizado" nem "Cancelar pelo
+     paciente".
+   - Marque "Mostrar cancelados": o cancelado aparece com borda tracejada.
+2. **Como psicólogo**, abra a agenda: não há seletor, e aparece a própria agenda.
+   - Num atendimento que já começou, clique em "Falta": a pergunta "Cobrar este
+     atendimento?" vem pré-marcada pela sugestão, com o motivo, e o aviso "Esta
+     decisão não pode ser alterada depois.".
+   - Cancele pelo paciente um atendimento perto do horário (o motivo diz que é com
+     menos de N horas de antecedência) e outro longe dele.
+   - Marque um atendimento como realizado, com o valor pré-preenchido, e confira a
+     cobrança criada na rota `GET /api/cobrancas` do `/docs` (a tela do financeiro
+     entra na F5).
+3. **Com o Google conectado:** confira o evento criado na agenda "Clínica -
+   Atendimentos" do Google. Se o envio falhar, a tela mostra "Agendamento salvo, mas
+   não enviado ao Google Calendar. Ele será reenviado na próxima sincronização.".
+4. **Fuso:** mude o fuso do computador para outro país, recarregue a agenda e
+   confira que os horários continuam os da clínica. Depois, volte o fuso.
+5. **Navegador:** nas ferramentas do navegador (F12), confira que o Session Storage
+   tem só `clinica.token`, o Local Storage no máximo `clinica.email`, e que a aba
+   Console não mostra dado de paciente. Na aba Network, a agenda baixa o pedaço
+   `TelaAgenda-...js` só quando é aberta.

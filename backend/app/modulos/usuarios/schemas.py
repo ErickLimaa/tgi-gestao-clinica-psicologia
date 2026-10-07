@@ -165,3 +165,10 @@ class UsuarioResposta(BaseModel):
     ativo: bool
     criado_em: datetime
     atualizado_em: datetime
+
+
+class PsicologoResumo(BaseModel):
+    """Psicólogo ativo para o seletor da agenda (DF3-7): só id e nome."""
+
+    id: UUID
+    nome: str

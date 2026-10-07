@@ -24,6 +24,8 @@ interface Props {
   ocupado?: boolean;
   /** Detalhe do erro do backend, mostrado no diálogo. */
   erro?: string | null;
+  /** Só o botão "Fechar", como depois de um erro que encerra a ação. */
+  somenteFechar?: boolean;
   aoConfirmar: () => void;
   aoCancelar: () => void;
 }
@@ -36,6 +38,7 @@ export function DialogoConfirmacao({
   perigoso = false,
   ocupado = false,
   erro,
+  somenteFechar = false,
   aoConfirmar,
   aoCancelar,
 }: Props) {
@@ -55,17 +58,23 @@ export function DialogoConfirmacao({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={aoCancelar} disabled={ocupado}>
-          Cancelar
-        </Button>
-        <Button
-          variant="contained"
-          color={perigoso ? "error" : "primary"}
-          onClick={aoConfirmar}
-          disabled={ocupado}
-        >
-          {rotuloConfirmar}
-        </Button>
+        {somenteFechar ? (
+          <Button onClick={aoCancelar}>Fechar</Button>
+        ) : (
+          <>
+            <Button onClick={aoCancelar} disabled={ocupado}>
+              Cancelar
+            </Button>
+            <Button
+              variant="contained"
+              color={perigoso ? "error" : "primary"}
+              onClick={aoConfirmar}
+              disabled={ocupado}
+            >
+              {rotuloConfirmar}
+            </Button>
+          </>
+        )}
       </DialogActions>
     </Dialog>
   );

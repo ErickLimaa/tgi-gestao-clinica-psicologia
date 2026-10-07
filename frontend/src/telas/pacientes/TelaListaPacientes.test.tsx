@@ -12,6 +12,11 @@ import {
 } from "../../testes/auxiliares";
 import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL, MENOR } from "../../testes/pacientes";
 
+// As telas são carregadas sob demanda (DF3-5). Importá-las aqui faz o Vitest
+// prepará-las antes dos testes, e o import() da rota fica imediato.
+import "./TelaListaPacientes";
+import "./TelaDetalhePaciente";
+
 /** A lista aberta pela secretária, com o endereço visível para o teste. */
 function abrirLista(rotas: Parameters<typeof simularApiLogado>[1]) {
   const api = simularApiLogado(SECRETARIA, rotas);

@@ -1,6 +1,8 @@
 """Regras de negócio dos usuários.
 
 - Gestão de usuários exige acesso administrativo.
+- A lista de psicólogos ativos, só com id e nome, serve a qualquer usuário
+  logado, para a secretária escolher a agenda (DF3-7).
 - Psicólogo exige CRP, e os demais perfis não podem ter CRP.
 - Perfil administrador exige acesso administrativo.
 - Ninguém é excluído: existe desativar e reativar.
@@ -54,6 +56,11 @@ class ServicoUsuario(ServicoBase):
             raise NaoAutenticado("A senha atual está incorreta.")
 
         self._gravar_senha(registro, senha_nova)
+
+    def listar_psicologos(self) -> list[Linha]:
+        """Psicólogos ativos, só com id e nome (DF3-7)."""
+        self.exigir_autenticacao()
+        return self.repositorio.listar_psicologos_ativos()
 
     # ------------------------------------------------------------------
     # Gestão (acesso administrativo)

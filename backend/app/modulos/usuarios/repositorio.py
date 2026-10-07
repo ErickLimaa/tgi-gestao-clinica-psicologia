@@ -37,6 +37,14 @@ SQL_LISTAR = f"""
      ORDER BY nome, id
 """
 
+# Só id e nome: a lista serve a qualquer usuário logado (DF3-7).
+SQL_LISTAR_PSICOLOGOS_ATIVOS = """
+    SELECT id, nome
+      FROM usuario
+     WHERE perfil = 'psicologo' AND ativo
+     ORDER BY nome, id
+"""
+
 SQL_EXISTE_ADMINISTRATIVO = (
     "SELECT EXISTS (SELECT 1 FROM usuario WHERE acesso_administrativo) AS existe"
 )
@@ -95,6 +103,9 @@ class RepositorioUsuario(RepositorioBase):
 
     def listar(self, ativo: bool | None = None, perfil: str | None = None) -> list[Linha]:
         return self._buscar_varios(SQL_LISTAR, (ativo, ativo, perfil, perfil))
+
+    def listar_psicologos_ativos(self) -> list[Linha]:
+        return self._buscar_varios(SQL_LISTAR_PSICOLOGOS_ATIVOS)
 
     def existe_administrativo(self) -> bool:
         return self._buscar_um(SQL_EXISTE_ADMINISTRATIVO)["existe"]

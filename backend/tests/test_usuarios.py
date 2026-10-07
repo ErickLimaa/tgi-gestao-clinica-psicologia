@@ -751,3 +751,63 @@ def test_cria_primeiro_administrador_uma_vez_so(conexao):
     segundo = dados.model_copy(update={"email": "outro@clinica.com"})
     with pytest.raises(Conflito, match="Já existe um usuário com acesso administrativo"):
         ServicoUsuario(conexao).criar_primeiro_administrador(segundo)
+
+
+# --------------------------------------------------------------------------
+# 7. Lista de psicólogos para a agenda (DF3-7)
+# --------------------------------------------------------------------------
+
+
+def test_lista_de_psicologos_traz_so_os_ativos_com_id_e_nome(cliente, conexao):
+    zeca = criar_usuario(conexao, email="zeca@clinica.com", perfil="psicologo", crp="06/111")
+    ana = criar_usuario(conexao, email="ana@clinica.com", perfil="psicologo", crp="06/222")
+    criar_usuario(conexao, email="ines@clinica.com", perfil="psicologo", crp="06/333", ativo=False)
+    criar_admin(conexao)
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+
+    resposta = cliente.get("/api/usuarios/psicologos", headers=token_de(maria))
+
+    assert resposta.status_code == 200, resposta.text
+    # Em ordem de nome, sem inativos, secretária ou administrador, e sem e-mail nem CRP
+    assert resposta.json() == [
+        {"id": str(ana["id"]), "nome": ana["nome"]},
+        {"id": str(zeca["id"]), "nome": zeca["nome"]},
+    ]
+
+
+@pytest.mark.parametrize("perfil, crp, administrativo", [
+    ("secretaria", None, False),
+    ("psicologo", "06/444", False),
+    ("administrador", None, True),
+])
+def test_lista_de_psicologos_serve_a_qualquer_perfil(cliente, conexao, perfil, crp, administrativo):
+    psicologa = criar_usuario(conexao, email="ana@clinica.com", perfil="psicologo", crp="06/222")
+    quem = criar_usuario(
+        conexao, email="quem@clinica.com", perfil=perfil, crp=crp,
+        acesso_administrativo=administrativo,
+    )
+
+    resposta = cliente.get("/api/usuarios/psicologos", headers=token_de(quem))
+
+    assert resposta.status_code == 200, resposta.text
+    assert str(psicologa["id"]) in [item["id"] for item in resposta.json()]
+
+
+def test_lista_de_psicologos_exige_login_e_nao_grava_auditoria(cliente, conexao):
+    criar_usuario(conexao, email="ana@clinica.com", perfil="psicologo", crp="06/222")
+
+    assert cliente.get("/api/usuarios/psicologos").status_code == 401
+
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+    assert cliente.get("/api/usuarios/psicologos", headers=token_de(maria)).status_code == 200
+    assert auditoria(conexao) == []
+
+
+def test_rota_de_psicologos_nao_atrapalha_a_leitura_por_id(cliente, conexao):
+    admin = criar_admin(conexao)
+    maria = criar_usuario(conexao, email="maria@clinica.com")
+
+    resposta = cliente.get(f"/api/usuarios/{maria['id']}", headers=token_de(admin))
+
+    assert resposta.status_code == 200
+    assert resposta.json()["email"] == "maria@clinica.com"

@@ -1,18 +1,32 @@
 // Lista de configuração das telas internas. O menu lateral e a proteção das
 // rotas leem daqui. Cada etapa acrescenta a sua entrada.
+//
+// Cada tela é carregada só quando é aberta (DF3-5): o import() vira um pedaço
+// separado do pacote, e o FullCalendar fica só no pedaço da agenda. Nenhuma
+// tela é importada de forma estática aqui.
 
+import { lazy } from "react";
 import type { ReactNode } from "react";
 import type { SvgIconComponent } from "@mui/icons-material";
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import HomeIcon from "@mui/icons-material/Home";
 import PeopleIcon from "@mui/icons-material/People";
 
 import type { Usuario } from "../api/tipos";
 import { temPermissao } from "../auth/permissoes";
 import type { Permissao } from "../auth/permissoes";
-import { TelaInicio } from "../telas/inicio/TelaInicio";
-import { TelaDetalhePaciente } from "../telas/pacientes/TelaDetalhePaciente";
-import { TelaFormularioPaciente } from "../telas/pacientes/TelaFormularioPaciente";
-import { TelaListaPacientes } from "../telas/pacientes/TelaListaPacientes";
+
+const TelaInicio = lazy(() => import("../telas/inicio/TelaInicio").then((m) => ({ default: m.TelaInicio })));
+const TelaListaPacientes = lazy(() =>
+  import("../telas/pacientes/TelaListaPacientes").then((m) => ({ default: m.TelaListaPacientes })),
+);
+const TelaFormularioPaciente = lazy(() =>
+  import("../telas/pacientes/TelaFormularioPaciente").then((m) => ({ default: m.TelaFormularioPaciente })),
+);
+const TelaDetalhePaciente = lazy(() =>
+  import("../telas/pacientes/TelaDetalhePaciente").then((m) => ({ default: m.TelaDetalhePaciente })),
+);
+const TelaAgenda = lazy(() => import("../telas/agenda/TelaAgenda").then((m) => ({ default: m.TelaAgenda })));
 
 export interface Tela extends Permissao {
   caminho: string;
@@ -25,6 +39,9 @@ export interface Tela extends Permissao {
 
 export const TELAS: Tela[] = [
   { caminho: "/", rotulo: "Início", icone: HomeIcon, elemento: <TelaInicio /> },
+  // Agenda: psicólogo, secretária e administrador (D-E6-5), cada um com o seu
+  // poder dentro da tela (DF3-2 e DF3-9).
+  { caminho: "/agenda", rotulo: "Agenda", icone: CalendarMonthIcon, elemento: <TelaAgenda /> },
   // Pacientes: todos os perfis leem e escrevem o cadastro (D-E5-2).
   { caminho: "/pacientes", rotulo: "Pacientes", icone: PeopleIcon, elemento: <TelaListaPacientes /> },
   {

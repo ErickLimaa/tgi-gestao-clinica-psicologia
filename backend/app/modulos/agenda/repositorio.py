@@ -35,8 +35,15 @@ SQL_BUSCAR_POR_ID_PARA_ATUALIZAR = f"SELECT {COLUNAS} FROM agendamento WHERE id 
 # Filtros opcionais. O período é semiaberto: inicio >= de e inicio < ate (D-E6-8).
 # Os índices ix_agendamento_psicologo_inicio e ix_agendamento_paciente_inicio
 # atendem os filtros por psicólogo e por paciente.
+# Só a listagem traz o nome do paciente, para a tela da agenda (DF3-6). O
+# COLUNAS fica sem ele, porque também serve à IA, que nunca recebe nome de
+# paciente pelo repositório. Leitura com subconsulta, como o cobranca_id.
 SQL_LISTAR = f"""
-    SELECT {COLUNAS}
+    SELECT {COLUNAS},
+           (SELECT paciente.nome_completo FROM paciente
+             WHERE paciente.id = agendamento.paciente_id) AS paciente_nome_completo,
+           (SELECT paciente.nome_social FROM paciente
+             WHERE paciente.id = agendamento.paciente_id) AS paciente_nome_social
       FROM agendamento
      WHERE (%s::uuid IS NULL OR psicologo_id = %s)
        AND (%s::uuid IS NULL OR paciente_id = %s)
@@ -207,6 +214,7 @@ class RepositorioAgendamento(RepositorioBase):
         de: datetime | None = None,
         ate: datetime | None = None,
     ) -> list[Linha]:
+        """Com o nome completo e o nome social do paciente (DF3-6)."""
         return self._buscar_varios(
             SQL_LISTAR,
             (

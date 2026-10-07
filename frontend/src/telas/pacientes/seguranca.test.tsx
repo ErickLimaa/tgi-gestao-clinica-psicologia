@@ -16,6 +16,12 @@ import {
 import { ADULTO, AGORA_TESTE } from "../../testes/pacientes";
 import { CHAVE_TOKEN } from "../../auth/token";
 
+// As telas são carregadas sob demanda (DF3-5). Importá-las aqui faz o Vitest
+// prepará-las antes dos testes, e o import() da rota fica imediato.
+import "./TelaListaPacientes";
+import "./TelaDetalhePaciente";
+import "./TelaFormularioPaciente";
+
 const ALTERADO = { ...ADULTO, telefone: "(11) 97777-2222", atualizado_em: "2026-10-06T11:00:00-03:00" };
 
 // Tudo o que identifica a paciente de exemplo.
@@ -31,8 +37,6 @@ const DADOS_PESSOAIS = [
   "1990-03-15",
 ];
 
-// O teste percorre quatro telas; com a suíte inteira em paralelo, passa dos 5 s padrão.
-const TEMPO_LIMITE_MS = 20_000;
 
 const METODOS_DO_CONSOLE = ["log", "info", "warn", "error", "debug"] as const;
 
@@ -117,5 +121,5 @@ describe("segurança dos dados do paciente", () => {
         semDadoPessoal(argumentos.map((argumento) => String(argumento)).join(" "));
       }
     }
-  }, TEMPO_LIMITE_MS);
+  });
 });

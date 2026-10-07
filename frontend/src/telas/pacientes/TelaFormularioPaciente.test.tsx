@@ -15,6 +15,11 @@ import {
 } from "../../testes/auxiliares";
 import { ADULTO, AGORA_TESTE, MENOR } from "../../testes/pacientes";
 
+// As telas são carregadas sob demanda (DF3-5). Importá-las aqui faz o Vitest
+// prepará-las antes dos testes, e o import() da rota fica imediato.
+import "./TelaFormularioPaciente";
+import "./TelaDetalhePaciente";
+
 const MENSAGEM_MENOR = "Paciente menor de idade: informe ao menos um responsável legal.";
 
 function salvar() {

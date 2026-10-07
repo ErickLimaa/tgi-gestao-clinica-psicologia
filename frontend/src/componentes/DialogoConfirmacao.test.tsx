@@ -47,6 +47,14 @@ describe("DialogoConfirmacao", () => {
     expect(screen.getByText("Este paciente tem 2 agendamentos futuros em aberto.")).toBeTruthy();
   });
 
+  it("só com Fechar, depois de um erro que encerra a ação", () => {
+    const { aoCancelar, aoConfirmar } = abrir({ somenteFechar: true, erro: "Horário ocupado." });
+    expect(screen.queryByRole("button", { name: "Desativar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    expect(aoCancelar).toHaveBeenCalledOnce();
+    expect(aoConfirmar).not.toHaveBeenCalled();
+  });
+
   it("fechado, não aparece", () => {
     abrir({ aberto: false });
     expect(screen.queryByRole("dialog")).toBeNull();

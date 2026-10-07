@@ -214,3 +214,13 @@ class AgendamentoResposta(BaseModel):
     # Resultado do envio ao Google (D-E10-7). Vem nas operações que mudam o
     # Google: criar, série, alterar e cancelar. Nas demais, null.
     google: SincronizacaoGoogle | None = None
+
+
+class AgendamentoListado(AgendamentoResposta):
+    """Item da listagem, com o nome do paciente para a tela da agenda (DF3-6).
+
+    Só a listagem usa este schema. As outras respostas continuam sem nome.
+    """
+
+    paciente_nome_completo: str
+    paciente_nome_social: str | None

@@ -10,6 +10,7 @@ from app.base.servico import UsuarioLogado
 from app.db import Conexao
 from app.modulos.usuarios.schemas import (
     Perfil,
+    PsicologoResumo,
     RedefinicaoDeSenha,
     TrocaDeSenha,
     UsuarioAlterar,
@@ -50,6 +51,22 @@ def trocar_propria_senha(
 ):
     """Troca a própria senha, informando a senha atual."""
     _servico(conexao, usuario, request).trocar_propria_senha(dados.senha_atual, dados.senha_nova)
+
+
+# --------------------------------------------------------------------------
+# Psicólogos (qualquer usuário logado)
+# --------------------------------------------------------------------------
+
+
+# Declarada antes de /{usuario_id}, para "psicologos" não ser lido como id.
+@router.get("/psicologos", response_model=list[PsicologoResumo])
+def listar_psicologos(
+    conexao: Conexao,
+    request: Request,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+):
+    """Psicólogos ativos, só com id e nome, em ordem de nome (DF3-7)."""
+    return _servico(conexao, usuario, request).listar_psicologos()
 
 
 # --------------------------------------------------------------------------

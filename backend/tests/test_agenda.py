@@ -1017,6 +1017,28 @@ def test_listagem_filtra_e_ordena(cliente, conexao, c):
     assert ids(de=f"{dia}T00:00:00", ate=f"{dia}T09:00:00") == []
 
 
+def test_listagem_traz_o_nome_do_paciente_e_as_outras_respostas_nao(cliente, conexao, c):
+    """DF3-6: o nome do paciente vem só na listagem, para a tela da agenda."""
+    alex = gravar_paciente(conexao, nome="Alexandre Lima", nome_social="Alex Lima")
+    criado = agendar_ok(cliente, c, local(SEGUNDA, "09:00"))
+    do_alex = agendar_ok(cliente, c, local(SEGUNDA, "10:00"), paciente=alex)
+
+    lista = cliente.get(
+        "/api/agendamentos", params={"psicologo_id": str(c.ana["id"])}, headers=token_de(c.secretaria)
+    ).json()
+    assert [(a["id"], a["paciente_nome_completo"], a["paciente_nome_social"]) for a in lista] == [
+        (criado["id"], c.paciente["nome_completo"], None),
+        (do_alex["id"], "Alexandre Lima", "Alex Lima"),
+    ]
+
+    # Criar, ler e mudar de status continuam sem nome de paciente
+    lido = cliente.get(f"/api/agendamentos/{criado['id']}", headers=token_de(c.secretaria)).json()
+    confirmado = acao(cliente, criado["id"], "confirmar", c.secretaria).json()
+    for resposta in (criado, lido, confirmado):
+        assert "paciente_nome_completo" not in resposta
+        assert "paciente_nome_social" not in resposta
+
+
 def test_listagem_recusa_status_invalido(cliente, c):
     resposta = cliente.get("/api/agendamentos", params={"status": "perdido"},
                            headers=token_de(c.ana))

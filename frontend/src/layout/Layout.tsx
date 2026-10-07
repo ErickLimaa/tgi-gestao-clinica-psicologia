@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import {
   AppBar,
@@ -18,6 +18,7 @@ import MenuIcon from "@mui/icons-material/Menu";
 
 import { useAuth } from "../auth/ContextoAuth";
 import { MARCA } from "../marca";
+import { CarregandoTela } from "./CarregandoTela";
 import { itensDoMenu } from "./telas";
 
 const LARGURA_MENU = 240;
@@ -120,7 +121,10 @@ export function Layout() {
 
       <Box component="main" sx={{ flexGrow: 1, p: 3, minWidth: 0 }}>
         <Toolbar />
-        <Outlet />
+        {/* O menu e a barra ficam enquanto o pedaço da tela é baixado. */}
+        <Suspense fallback={<CarregandoTela />}>
+          <Outlet />
+        </Suspense>
       </Box>
     </Box>
   );

@@ -5,8 +5,9 @@ import { renderizarApp, respostaJson, simularApi } from "../testes/auxiliares";
 
 const MENSAGEM = "Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.";
 
-function pedir(email: string) {
-  fireEvent.change(screen.getByLabelText(/E-mail/), { target: { value: email } });
+/** A tela é carregada sob demanda (DF3-5): espera o campo aparecer. */
+async function pedir(email: string) {
+  fireEvent.change(await screen.findByLabelText(/E-mail/), { target: { value: email } });
   fireEvent.click(screen.getByRole("button", { name: "Enviar link" }));
 }
 
@@ -14,7 +15,7 @@ describe("esqueci minha senha", () => {
   it("mostra a mensagem da API e o caminho de volta ao login", async () => {
     const api = simularApi({ "POST /api/auth/esqueci-senha": respostaJson(202, { mensagem: MENSAGEM }) });
     renderizarApp("/esqueci-senha");
-    pedir("Ana@Clinica.com");
+    await pedir("Ana@Clinica.com");
 
     expect(await screen.findByText(MENSAGEM)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Enviar link" })).toBeNull();
@@ -31,7 +32,7 @@ describe("esqueci minha senha", () => {
   it("mostra a mesma mensagem para qualquer e-mail, sem indicar se ele existe", async () => {
     simularApi({ "POST /api/auth/esqueci-senha": respostaJson(202, { mensagem: MENSAGEM }) });
     renderizarApp("/esqueci-senha");
-    pedir("ninguem@clinica.com");
+    await pedir("ninguem@clinica.com");
 
     expect(await screen.findByText(MENSAGEM)).toBeTruthy();
     expect(screen.queryByText(/não encontrado|não cadastrado/i)).toBeNull();
@@ -44,7 +45,7 @@ describe("esqueci minha senha", () => {
       }),
     });
     renderizarApp("/esqueci-senha");
-    pedir("ana@clinica.com");
+    await pedir("ana@clinica.com");
 
     expect(await screen.findByText("O envio de e-mail não está configurado neste servidor.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Enviar link" })).toBeTruthy();
@@ -53,7 +54,7 @@ describe("esqueci minha senha", () => {
   it("e-mail vazio não chama a API", async () => {
     const api = simularApi({});
     renderizarApp("/esqueci-senha");
-    pedir("   ");
+    await pedir("   ");
 
     expect(await screen.findByText("Informe o e-mail.")).toBeTruthy();
     expect(api).not.toHaveBeenCalled();
@@ -62,7 +63,7 @@ describe("esqueci minha senha", () => {
   it("falha de rede mostra a mensagem de conexão", async () => {
     simularApi({ "POST /api/auth/esqueci-senha": new Error("sem rede") });
     renderizarApp("/esqueci-senha");
-    pedir("ana@clinica.com");
+    await pedir("ana@clinica.com");
 
     expect(await screen.findByText("Não foi possível conectar ao servidor.")).toBeTruthy();
   });

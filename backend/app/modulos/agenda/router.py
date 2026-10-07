@@ -30,6 +30,7 @@ from app.db import Conexao
 from app.modulos.agenda.schemas import (
     AgendamentoAlterar,
     AgendamentoCriar,
+    AgendamentoListado,
     AgendamentoResposta,
     CancelamentoCriar,
     FaltaCriar,
@@ -74,7 +75,7 @@ def sincronizar_com_google(
     ]
 
 
-@router.get("", response_model=list[AgendamentoResposta])
+@router.get("", response_model=list[AgendamentoListado])
 def listar(
     conexao: Conexao,
     request: Request,
@@ -86,7 +87,8 @@ def listar(
     usuario: UsuarioLogado = Depends(usuario_atual),
 ):
     """Lista por início. O período é semiaberto: início a partir de `de` e antes de `ate`.
-    Data e hora sem fuso são lidas no fuso da clínica."""
+    Data e hora sem fuso são lidas no fuso da clínica. Cada item traz o nome completo
+    e o nome social do paciente (DF3-6)."""
     return _servico(conexao, usuario, request).listar(
         psicologo_id=str(psicologo_id) if psicologo_id else None,
         paciente_id=str(paciente_id) if paciente_id else None,

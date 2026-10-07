@@ -19,8 +19,9 @@ const LOGIN_ADMIN = {
   usuario: ADMIN,
 };
 
-function preencherEEntrar(email: string, senha: string) {
-  fireEvent.change(screen.getByLabelText(/E-mail/), { target: { value: email } });
+/** A tela é carregada sob demanda (DF3-5): espera o campo aparecer. */
+async function preencherEEntrar(email: string, senha: string) {
+  fireEvent.change(await screen.findByLabelText(/E-mail/), { target: { value: email } });
   fireEvent.change(screen.getByLabelText(/Senha/), { target: { value: senha } });
   fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
 }
@@ -29,7 +30,7 @@ describe("login", () => {
   it("sucesso guarda o token e vai para a tela inicial", async () => {
     const api = simularApi({ "POST /api/auth/login": respostaJson(200, LOGIN_ADMIN) });
     renderizarApp("/login");
-    preencherEEntrar("Ana@Clinica.com", "Senha@12345");
+    await preencherEEntrar("Ana@Clinica.com", "Senha@12345");
 
     expect(await screen.findByText("Olá, Ana Admin.")).toBeTruthy();
     expect(screen.getByText(/Administrador, com acesso administrativo/)).toBeTruthy();
@@ -43,7 +44,7 @@ describe("login", () => {
   it("erro mostra o detalhe do backend", async () => {
     simularApi({ "POST /api/auth/login": respostaJson(401, { detalhe: "E-mail ou senha inválidos." }) });
     renderizarApp("/login");
-    preencherEEntrar("ana@clinica.com", "errada");
+    await preencherEEntrar("ana@clinica.com", "errada");
 
     expect(await screen.findByText("E-mail ou senha inválidos.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Entrar" })).toBeTruthy();
@@ -53,7 +54,7 @@ describe("login", () => {
   it("falha de rede mostra a mensagem de conexão", async () => {
     simularApi({ "POST /api/auth/login": new Error("sem rede") });
     renderizarApp("/login");
-    preencherEEntrar("ana@clinica.com", "Senha@12345");
+    await preencherEEntrar("ana@clinica.com", "Senha@12345");
     expect(await screen.findByText("Não foi possível conectar ao servidor.")).toBeTruthy();
   });
 
@@ -164,7 +165,7 @@ describe("lembrar meu e-mail", () => {
     renderizarApp("/login");
     await screen.findByText("Bem-vindo(a)!");
     fireEvent.click(caixa());
-    preencherEEntrar("  ana@clinica.com ", "Senha@12345");
+    await preencherEEntrar("  ana@clinica.com ", "Senha@12345");
     expect(await screen.findByText("Olá, Ana Admin.")).toBeTruthy();
 
     expect(Object.keys(localStorage)).toEqual([CHAVE_EMAIL]);
@@ -183,7 +184,7 @@ describe("lembrar meu e-mail", () => {
     renderizarApp("/login");
     await screen.findByText("Bem-vindo(a)!");
     fireEvent.click(caixa());
-    preencherEEntrar("ana@clinica.com", "errada");
+    await preencherEEntrar("ana@clinica.com", "errada");
     expect(await screen.findByText("E-mail ou senha inválidos.")).toBeTruthy();
     expect(localStorage.length).toBe(0);
   });
@@ -214,7 +215,7 @@ describe("lembrar meu e-mail", () => {
     fireEvent.click(caixa());
     // Volta a gravar, para provar que é o login desmarcado que apaga.
     localStorage.setItem(CHAVE_EMAIL, "ana@clinica.com");
-    preencherEEntrar("ana@clinica.com", "Senha@12345");
+    await preencherEEntrar("ana@clinica.com", "Senha@12345");
     expect(await screen.findByText("Olá, Ana Admin.")).toBeTruthy();
     expect(localStorage.length).toBe(0);
   });
@@ -224,7 +225,7 @@ describe("segurança do armazenamento", () => {
   it("sem a caixa, depois de login e navegação, o sessionStorage tem só o token e o localStorage está vazio", async () => {
     simularApi({ "POST /api/auth/login": respostaJson(200, LOGIN_ADMIN) });
     renderizarApp("/login");
-    preencherEEntrar("ana@clinica.com", "Senha@12345");
+    await preencherEEntrar("ana@clinica.com", "Senha@12345");
     const menu = await screen.findByRole("navigation", { name: "Menu principal" });
     fireEvent.click(within(menu).getByRole("link", { name: "Início" }));
     expect(await screen.findByText("Olá, Ana Admin.")).toBeTruthy();

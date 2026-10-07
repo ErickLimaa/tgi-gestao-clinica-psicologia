@@ -50,7 +50,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
 - **Versão** (`VERSAO` em `app/main.py`): conta entregas, não o número da etapa. A
   Etapa 10 foi a `0.10.0`, a Etapa 7, entregue depois dela, a `0.11.0`, a Etapa 9,
   a `0.12.0`, a Etapa 8, a `0.13.0`, a Etapa 11, a `0.14.0`, e a etapa RS
-  (recuperação de senha), a `0.15.0`.
+  (recuperação de senha), a `0.15.0`. A F3 (agenda no frontend), que acrescentou
+  ao backend o nome do paciente na listagem e a lista de psicólogos, a `0.16.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -492,6 +493,18 @@ paciente não tem login.
 - **Pontos em aberto, para decisão do Erick:** limite de pedidos, e-mail em HTML com o
   logo e qualquer biblioteca de envio de e-mail.
 
+### Decisões da F3 no backend (agenda no frontend)
+
+- **DF3-6.** Só a listagem de agendamentos traz o nome do paciente
+  (`paciente_nome_completo` e `paciente_nome_social`, schema `AgendamentoListado`),
+  por subconsulta no `SQL_LISTAR`. O `COLUNAS` do `RepositorioAgendamento` não tem
+  nome de paciente, porque também serve à IA (Etapa 11), e as outras respostas da
+  agenda continuam sem ele.
+- **DF3-7.** `GET /api/usuarios/psicologos`, para qualquer usuário logado: só `id` e
+  `nome` dos psicólogos ativos, em ordem de nome, para o seletor da agenda. Declarada
+  antes de `/{usuario_id}` no router. A gestão de usuários continua exigindo acesso
+  administrativo.
+
 ## Etapas
 
 A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 10, 7,
@@ -573,8 +586,9 @@ e `src/auth/RegrasSenha.tsx`, para a tela de usuários reaproveitar.
 
 **Bibliotecas aprovadas:** react, react-dom, typescript, react-router, @mui/material,
 @emotion/react, @emotion/styled, @mui/icons-material, @mui/x-date-pickers, dayjs,
-@fullcalendar/react com as visões daygrid, timegrid e interaction (a partir da F3) e
-vite. Só para desenvolvimento: @vitejs/plugin-react, @types/react, @types/react-dom,
+@fullcalendar/react com as visões daygrid, timegrid e interaction (a partir da F3,
+fixos na versão 6.1.21 com o @fullcalendar/core, DF3-8) e vite.
+Só para desenvolvimento: @vitejs/plugin-react, @types/react, @types/react-dom,
 vitest, @testing-library/react, @testing-library/dom e jsdom.
 **Não aprovadas:** axios, @tanstack/react-query, Redux e similares, react-hook-form,
 formik, Playwright, Cypress, @testing-library/user-event, msw e pacotes de fonte. Para
@@ -584,12 +598,16 @@ usar qualquer outra, peça aprovação antes, como no backend.
 das respostas), `auth/` (token, contexto do usuário logado, proteção de rotas e
 login), `layout/` (barra, menu e a lista de telas em `telas.tsx`), `componentes/`
 (componentes visuais genéricos, usados por mais de uma tela, como o
-`DialogoConfirmacao`; DF2-7), `utilitarios/` (datas, dinheiro, CPF e o atraso da
+`DialogoConfirmacao` e o `CampoBuscaPaciente`; DF2-7), `utilitarios/` (datas, dinheiro, CPF e o atraso da
 busca) e `telas/<nome>/`, uma pasta por tela. Os testes ficam ao lado do
 arquivo testado (`*.test.ts` / `*.test.tsx`). Toda tela nova entra na lista `TELAS`
 de `layout/telas.tsx`, com os perfis e o `administrativo`: o menu e a proteção da
 rota leem dela. Rota interna de uma tela, como `/pacientes/:id`, entra com
-`menu: false`: fica protegida, mas fora do menu (DF2-6).
+`menu: false`: fica protegida, mas fora do menu (DF2-6). Cada tela entra na lista com
+`React.lazy` e é carregada só quando aberta (DF3-5); nenhuma tela é importada de forma
+estática em `telas.tsx` nem no `App.tsx`, e o FullCalendar fica só no pedaço da agenda.
+**Agenda e fuso (DF3-1):** o FullCalendar roda com `timeZone="UTC"` e recebe a hora de
+relógio da clínica; a conversão fica em `src/utilitarios/relogio.ts`.
 
 **Usuário logado:** vem do `usuario` da resposta do login e, no F5, de
 `GET /api/usuarios/eu`. Fica só no estado do React. O token nunca é decodificado no
@@ -627,7 +645,11 @@ frontend.
    dos campos é o mesmo do backend.
 
 **Testes:** a suíte não depende do `.env` (o `vite.config.ts` fixa
-`VITE_API_URL=http://api.teste` e `TZ=UTC`). Nenhum teste acessa a rede: o
+`VITE_API_URL=http://api.teste` e `TZ=UTC`). Cada teste tem até 30 s e cada `findBy`
+até 5 s, porque os testes de tela são lentos no jsdom com a suíte em paralelo. Como as
+telas são carregadas sob demanda, o teste espera a tela aparecer (`findBy`) antes de
+usá-la. No calendário, os eventos são achados pelo `aria-label` com seletor, e não
+por papel, que é lento com a grade inteira. Nenhum teste acessa a rede: o
 `src/testes/preparacao.ts` troca o `fetch` por um que falha o teste, e cada teste
 simula a API com `simularApi`, de `src/testes/auxiliares.tsx`.
 
