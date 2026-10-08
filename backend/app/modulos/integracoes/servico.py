@@ -19,11 +19,19 @@ agenda, com um commit entre as duas (D-E10-6).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import urlencode
 
 from app import config as modulo_config
 from app.base.repositorio import Linha
 from app.base.servico import ServicoBase, UsuarioLogado
-from app.erros import AcessoNegado, Conflito, NaoAutenticado, RegraViolada, ServicoIndisponivel
+from app.erros import (
+    AcessoNegado,
+    Conflito,
+    ErroNegocio,
+    NaoAutenticado,
+    RegraViolada,
+    ServicoIndisponivel,
+)
 from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.integracoes.google import (
     ClienteGoogle,
@@ -54,6 +62,44 @@ MOTIVO_MUDOU_DURANTE_O_ENVIO = (
 def _situacao(situacao: str, motivo: str | None = None) -> dict:
     """Valor do campo google das respostas da agenda (D-E10-7)."""
     return {"situacao": situacao, "motivo": motivo}
+
+
+# Retorno do callback para a tela (F6). Os motivos são códigos fixos, que a
+# tela traduz: nenhum texto vindo do Google ou do erro vai para o endereço.
+CAMINHO_DE_RETORNO = "/configuracoes"
+
+_MOTIVOS_POR_ERRO = (
+    (NaoAutenticado, "invalido"),  # state ausente, adulterado, vencido ou usuário inativo
+    (AcessoNegado, "sem_permissao"),  # state de quem não é psicólogo
+    (RegraViolada, "recusado"),  # sem code: a pessoa recusou no Google
+    (ServicoIndisponivel, "indisponivel"),  # o Google falhou
+    (Conflito, "conflito"),  # outra conexão ao mesmo tempo
+)
+
+
+def _motivo_do_retorno(erro: ErroNegocio) -> str:
+    for tipo, motivo in _MOTIVOS_POR_ERRO:
+        if isinstance(erro, tipo):
+            return motivo
+    return "indisponivel"
+
+
+def endereco_de_retorno(resultado: dict) -> str:
+    """Endereço da tela de configurações, com o resultado no fragmento.
+
+    O fragmento (#) não é enviado pelo navegador ao servidor do frontend, então
+    não vai para os logs de acesso. Leva só o resultado, os números do envio
+    ou o código do motivo.
+    """
+    if resultado["resultado"] == "conectado":
+        campos = {
+            "google": "conectado",
+            "enviados": resultado["enviados"],
+            "falhas": resultado["falhas"],
+        }
+    else:
+        campos = {"google": "erro", "motivo": resultado["motivo"]}
+    return f"{modulo_config.config.frontend_url}{CAMINHO_DE_RETORNO}#{urlencode(campos)}"
 
 
 @dataclass
@@ -147,6 +193,34 @@ class ServicoIntegracaoGoogle(ServicoBase):
         conta = _Conta(integracao, access_token=access_token)
         enviados, falhas = self._enviar_lote(futuros, conta)
         return {"conectada": True, "enviados": enviados, "falhas": falhas}
+
+    def retorno_da_conexao(self, codigo: str | None, state: str | None) -> dict:
+        """Conclui a conexão e devolve o resultado para o endereço de retorno (F6).
+
+        Quem chega ao callback é o navegador, que volta para a tela de
+        configurações. Por isso nenhum erro vira resposta JSON: cada um vira um
+        código fixo, que a tela traduz. O texto do erro, o code, o state e o
+        error do Google nunca saem daqui.
+
+        Como o erro é capturado, a dependência da conexão faria commit no fim
+        da requisição. O rollback desfaz o que estiver pela metade.
+        """
+        try:
+            self._exigir_configurado()
+        except ServicoIndisponivel:
+            return {"resultado": "erro", "motivo": "nao_configurado"}
+
+        try:
+            concluida = self.concluir_conexao(codigo, state)
+        except ErroNegocio as erro:
+            self.conexao.rollback()
+            return {"resultado": "erro", "motivo": _motivo_do_retorno(erro)}
+
+        return {
+            "resultado": "conectado",
+            "enviados": concluida["enviados"],
+            "falhas": concluida["falhas"],
+        }
 
     def sincronizar_pendentes(self) -> dict:
         usuario = self._exigir_psicologo()

@@ -32,12 +32,6 @@ class UrlAutorizacao(BaseModel):
     url: str
 
 
-class ConexaoConcluida(BaseModel):
-    conectada: bool
-    enviados: int
-    falhas: int
-
-
 class ResultadoSincronizacao(BaseModel):
     enviados: int
     falhas: int

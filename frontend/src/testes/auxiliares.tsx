@@ -10,6 +10,10 @@ import { Provedores, ROTAS } from "../App";
 import type { Usuario } from "../api/tipos";
 import { CHAVE_TOKEN } from "../auth/token";
 
+export function usuarioDeTeste(dados: Partial<Usuario>): Usuario {
+  return usuario(dados);
+}
+
 function usuario(dados: Partial<Usuario>): Usuario {
   return {
     id: "00000000-0000-0000-0000-000000000001",
@@ -19,6 +23,7 @@ function usuario(dados: Partial<Usuario>): Usuario {
     acesso_administrativo: false,
     crp: null,
     ativo: true,
+    senha_provisoria: false,
     criado_em: "2026-10-01T12:00:00-03:00",
     atualizado_em: "2026-10-01T12:00:00-03:00",
     ...dados,
@@ -31,11 +36,13 @@ export const ADMIN = usuario({
   perfil: "administrador",
   acesso_administrativo: true,
 });
+// Todo psicólogo tem acesso administrativo (F6, migração 003).
 export const PSICOLOGA = usuario({
   id: "00000000-0000-0000-0000-000000000002",
   nome: "Paula Psicóloga",
   email: "paula@clinica.com",
   perfil: "psicologo",
+  acesso_administrativo: true,
   crp: "06/123456",
 });
 export const SECRETARIA = usuario({
@@ -179,6 +186,18 @@ export function digitarData(nome: string, valor: string) {
     throw new Error(`Campo de data ${nome} não encontrado.`);
   }
   fireEvent.change(entrada, { target: { value: valor } });
+}
+
+/** "Sair" fica no menu do nome, no topo (F6): abre o menu e escolhe Sair. */
+export async function sairPeloMenu(nome: string) {
+  fireEvent.click(await screen.findByRole("button", { name: nome }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Sair" }));
+}
+
+/** Abre o menu do nome e escolhe um item, como "Minha conta" ou "Usuários". */
+export async function abrirPeloMenuDoUsuario(nome: string, item: string) {
+  fireEvent.click(await screen.findByRole("button", { name: nome }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
 }
 
 /** Escolhe uma opção num campo de seleção do MUI. */

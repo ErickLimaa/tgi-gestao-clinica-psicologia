@@ -8,10 +8,13 @@ export interface Permissao {
   perfis?: Perfil[];
   /** Exige acesso_administrativo, qualquer que seja o perfil. */
   administrativo?: boolean;
+  /** O acesso administrativo também libera a tela, fora dos perfis da lista (F6). */
+  ouAdministrativo?: boolean;
 }
 
 export function temPermissao(usuario: Usuario, permissao: Permissao): boolean {
-  if (permissao.perfis && !permissao.perfis.includes(usuario.perfil)) {
+  const liberadoPeloAcesso = Boolean(permissao.ouAdministrativo && usuario.acesso_administrativo);
+  if (permissao.perfis && !permissao.perfis.includes(usuario.perfil) && !liberadoPeloAcesso) {
     return false;
   }
   if (permissao.administrativo && !usuario.acesso_administrativo) {

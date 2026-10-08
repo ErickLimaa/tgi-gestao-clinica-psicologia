@@ -22,6 +22,9 @@ from app.seguranca.token import MENSAGEM_TOKEN_INVALIDO, ler_token
 # O HTTPBearer também faz aparecer o botão Authorize na documentação (/docs).
 _esquema_bearer = HTTPBearer(auto_error=False)
 
+MENSAGEM_SENHA_PROVISORIA = "Troque a senha provisória para continuar."
+CODIGO_SENHA_PROVISORIA = "senha_provisoria"
+
 
 def ip_da_requisicao(request: Request) -> str | None:
     """IP de quem fez a requisição, para a auditoria.
@@ -47,11 +50,17 @@ def credenciais_bearer(
     return credenciais
 
 
-def usuario_atual(
+def usuario_com_senha_provisoria(
     conexao: Conexao,
     credenciais: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),
 ) -> UsuarioLogado:
-    """Valida o token, carrega o usuário e confere se ele continua ativo."""
+    """Valida o token, carrega o usuário e confere se ele continua ativo.
+
+    Não confere a senha provisória. Só as rotas que a pessoa precisa para sair
+    dela usam esta dependência direto (DF6-3): ``GET /api/usuarios/eu``,
+    ``POST /api/usuarios/eu/senha`` e ``POST /api/auth/renovar``. Todas as
+    outras usam ``usuario_atual``.
+    """
     if credenciais is None or credenciais.scheme.lower() != "bearer":
         raise NaoAutenticado("É preciso entrar no sistema para fazer isso.")
 
@@ -65,11 +74,36 @@ def usuario_atual(
         perfil=usuario["perfil"],
         acesso_administrativo=usuario["acesso_administrativo"],
         crp=usuario["crp"],
+        senha_provisoria=usuario["senha_provisoria"],
     )
+
+
+def usuario_atual(
+    usuario: UsuarioLogado = Depends(usuario_com_senha_provisoria),
+) -> UsuarioLogado:
+    """O usuário logado, recusado enquanto a senha for provisória (DF6-3).
+
+    O bloqueio fica aqui, e não numa lista de endereços, para valer por padrão
+    em toda rota, inclusive nas que vierem depois. O ``codigo`` deixa o
+    frontend reconhecer este 403 sem comparar o texto da mensagem.
+    """
+    if usuario.senha_provisoria:
+        raise AcessoNegado(MENSAGEM_SENHA_PROVISORIA, extras={"codigo": CODIGO_SENHA_PROVISORIA})
+    return usuario
 
 
 def usuario_administrativo(usuario: UsuarioLogado = Depends(usuario_atual)) -> UsuarioLogado:
     """Exige, além do login, o acesso administrativo."""
     if not usuario.acesso_administrativo:
         raise AcessoNegado("Esta operação exige acesso administrativo.")
+    return usuario
+
+
+MENSAGEM_SO_ADMINISTRADOR = "Esta operação é só do perfil administrador."
+
+
+def usuario_administrador(usuario: UsuarioLogado = Depends(usuario_atual)) -> UsuarioLogado:
+    """Exige o perfil administrador. O acesso administrativo não basta (F6)."""
+    if usuario.perfil != "administrador":
+        raise AcessoNegado(MENSAGEM_SO_ADMINISTRADOR)
     return usuario

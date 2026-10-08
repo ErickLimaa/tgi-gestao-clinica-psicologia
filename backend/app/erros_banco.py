@@ -65,6 +65,10 @@ MENSAGENS_POR_RESTRICAO: dict[str, tuple[type[ErroNegocio], str]] = {
         RegraViolada,
         "O perfil administrador exige acesso administrativo.",
     ),
+    "ck_usuario_psicologo_administrativo": (
+        RegraViolada,
+        "O perfil psicólogo exige acesso administrativo.",
+    ),
     "ck_paciente_cpf_formato": (RegraViolada, "O CPF deve ter 11 dígitos, sem pontos nem traço."),
     "ck_paciente_textos": (
         RegraViolada,

@@ -24,7 +24,7 @@ from app.modulos.auditoria.schemas import (
     limite_valido,
 )
 from app.modulos.auditoria.servico import ServicoAuditoria
-from app.seguranca.acesso import ip_da_requisicao, usuario_administrativo
+from app.seguranca.acesso import ip_da_requisicao, usuario_administrador
 
 router = APIRouter(prefix="/api/auditoria", tags=["auditoria"])
 
@@ -42,7 +42,9 @@ def listar(
     ate: datetime | None = None,
     antes_de: int | None = None,
     limite: Annotated[int, AfterValidator(limite_valido)] = LIMITE_PADRAO,
-    usuario: UsuarioLogado = Depends(usuario_administrativo),
+    # Só o perfil administrador (F6). O psicólogo, mesmo com acesso
+    # administrativo, recebe 403.
+    usuario: UsuarioLogado = Depends(usuario_administrador),
 ):
     """Lista o log, do mais recente para o mais antigo.
 

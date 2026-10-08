@@ -36,7 +36,7 @@ ID_INEXISTENTE = "00000000-0000-0000-0000-000000000000"
 
 
 def criar_psicologo(
-    conexao, email="ana@clinica.com", crp="06/111", *, acesso_administrativo=False,
+    conexao, email="ana@clinica.com", crp="06/111", *, acesso_administrativo=True,
     com_configuracao=True,
 ):
     """Grava um psicólogo direto no banco, com a configuração inicial.
@@ -232,7 +232,9 @@ def test_psicologo_altera_a_propria_configuracao(cliente, conexao):
     }
 
 
-def test_outro_psicologo_nao_altera_configuracao(cliente, conexao):
+def test_outro_psicologo_altera_configuracao(cliente, conexao):
+    """Desde a F6 todo psicólogo tem acesso administrativo (migração 003) e, pela
+    V6, edita a configuração de qualquer psicólogo."""
     ana = criar_psicologo(conexao)
     bruno = criar_psicologo(conexao, email="bruno@clinica.com", crp="06/222")
     atual = configuracao_de(conexao, ana["id"])
@@ -241,6 +243,20 @@ def test_outro_psicologo_nao_altera_configuracao(cliente, conexao):
         f"/api/usuarios/{ana['id']}/configuracao",
         json=corpo_configuracao(atualizado_em=atual["atualizado_em"].isoformat()),
         headers=token_de(bruno),
+    )
+
+    assert resposta.status_code == 200, resposta.text
+
+
+def test_secretaria_nao_altera_configuracao(cliente, conexao):
+    ana = criar_psicologo(conexao)
+    secretaria = criar_usuario(conexao, email="maria@clinica.com")
+    atual = configuracao_de(conexao, ana["id"])
+
+    resposta = cliente.put(
+        f"/api/usuarios/{ana['id']}/configuracao",
+        json=corpo_configuracao(atualizado_em=atual["atualizado_em"].isoformat()),
+        headers=token_de(secretaria),
     )
 
     assert resposta.status_code == 403
@@ -721,13 +737,12 @@ def test_admin_altera_e_exclui_bloco_de_qualquer_psicologo(cliente, conexao):
     assert exclusao.status_code == 204
 
 
-@pytest.mark.parametrize("quem", ["secretaria", "outro_psicologo"])
+# Desde a F6, outro psicólogo tem acesso administrativo e mexe na grade (V6);
+# a secretária continua só lendo.
+@pytest.mark.parametrize("quem", ["secretaria"])
 def test_sem_permissao_nao_cria_altera_nem_exclui_bloco(cliente, conexao, quem):
     ana = criar_psicologo(conexao)
-    if quem == "secretaria":
-        intruso = criar_usuario(conexao, email="maria@clinica.com")
-    else:
-        intruso = criar_psicologo(conexao, email="bruno@clinica.com", crp="06/222")
+    intruso = criar_usuario(conexao, email="maria@clinica.com")
     bloco = criar_bloco(conexao, ana)
     token = token_de(intruso)
 

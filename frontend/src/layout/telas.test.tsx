@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import HomeIcon from "@mui/icons-material/Home";
 
 import { ADMIN, PSICOLOGA, SECRETARIA } from "../testes/auxiliares";
-import { itensDoMenu, TELAS } from "./telas";
+import { itensDoMenu, itensDoMenuUsuario, TELAS } from "./telas";
 import type { Tela } from "./telas";
 
 const tela = (rotulo: string, extra: Partial<Tela> = {}): Tela => ({
@@ -13,45 +13,55 @@ const tela = (rotulo: string, extra: Partial<Tela> = {}): Tela => ({
   ...extra,
 });
 
-// Lista de teste com os tipos de permissão que as próximas etapas vão usar.
+// Lista de teste com os tipos de permissão das telas.
 const LISTA: Tela[] = [
   tela("inicio"),
   tela("financeiro", { perfis: ["psicologo", "secretaria"] }),
   tela("assistente", { perfis: ["psicologo"] }),
-  tela("auditoria", { administrativo: true }),
+  tela("relatorio", { administrativo: true }),
   tela("interna", { menu: false }),
+  tela("conta", { menu: "usuario" }),
 ];
 
 const rotulos = (telas: Tela[]) => telas.map((t) => t.rotulo);
+// Desde a migração 003 todo psicólogo tem acesso administrativo; a permissão
+// continua lendo a flag, e este caso confere essa leitura.
+const SEM_ACESSO = { ...PSICOLOGA, acesso_administrativo: false };
 
 describe("itensDoMenu", () => {
   it("secretária vê só as telas do perfil dela", () => {
     expect(rotulos(itensDoMenu(SECRETARIA, LISTA))).toEqual(["inicio", "financeiro"]);
   });
 
-  it("psicólogo sem acesso administrativo não vê a auditoria", () => {
-    expect(rotulos(itensDoMenu(PSICOLOGA, LISTA))).toEqual(["inicio", "financeiro", "assistente"]);
+  it("sem acesso administrativo, a tela administrativa não aparece", () => {
+    expect(rotulos(itensDoMenu(SEM_ACESSO, LISTA))).toEqual(["inicio", "financeiro", "assistente"]);
   });
 
   it("acesso administrativo soma a tela administrativa ao perfil", () => {
-    const comAcesso = { ...PSICOLOGA, acesso_administrativo: true };
-    expect(rotulos(itensDoMenu(comAcesso, LISTA))).toEqual([
-      "inicio",
-      "financeiro",
-      "assistente",
-      "auditoria",
-    ]);
+    expect(rotulos(itensDoMenu(PSICOLOGA, LISTA))).toEqual(["inicio", "financeiro", "assistente", "relatorio"]);
   });
 
   it("administrador vê as telas administrativas, mas não as de perfil", () => {
-    expect(rotulos(itensDoMenu(ADMIN, LISTA))).toEqual(["inicio", "auditoria"]);
+    expect(rotulos(itensDoMenu(ADMIN, LISTA))).toEqual(["inicio", "relatorio"]);
   });
 
-  it("rota interna com menu: false não aparece no menu", () => {
+  it("rota interna e telas do menu do nome não aparecem no menu da esquerda", () => {
     expect(rotulos(itensDoMenu(ADMIN, LISTA))).not.toContain("interna");
+    expect(rotulos(itensDoMenu(ADMIN, LISTA))).not.toContain("conta");
+    expect(rotulos(itensDoMenuUsuario(ADMIN, LISTA))).toEqual(["conta"]);
   });
 
-  it("na F5, o financeiro é da secretária e do psicólogo, e os prontuários só do psicólogo", () => {
+  it("ouAdministrativo: o acesso administrativo também libera a tela de perfil", () => {
+    const lista = [tela("configuracoes", { perfis: ["psicologo"], ouAdministrativo: true })];
+    expect(rotulos(itensDoMenu(PSICOLOGA, lista))).toEqual(["configuracoes"]);
+    expect(rotulos(itensDoMenu(ADMIN, lista))).toEqual(["configuracoes"]);
+    expect(rotulos(itensDoMenu(SECRETARIA, lista))).toEqual([]);
+    expect(rotulos(itensDoMenu({ ...SECRETARIA, acesso_administrativo: true }, lista))).toEqual(["configuracoes"]);
+  });
+});
+
+describe("menus da F6", () => {
+  it("o menu da esquerda fica só com Início, Agenda, Pacientes, Prontuários e Financeiro", () => {
     expect(rotulos(itensDoMenu(ADMIN, TELAS))).toEqual(["Início", "Agenda", "Pacientes"]);
     expect(rotulos(itensDoMenu(SECRETARIA, TELAS))).toEqual(["Início", "Agenda", "Pacientes", "Financeiro"]);
     expect(rotulos(itensDoMenu(PSICOLOGA, TELAS))).toEqual([
@@ -60,6 +70,23 @@ describe("itensDoMenu", () => {
       "Pacientes",
       "Prontuários",
       "Financeiro",
+    ]);
+  });
+
+  it("o menu do nome traz Minha conta e as telas de administração permitidas", () => {
+    expect(rotulos(itensDoMenuUsuario(ADMIN, TELAS))).toEqual([
+      "Minha conta",
+      "Configurações",
+      "Usuários",
+      "Auditoria",
+    ]);
+    // O psicólogo tem acesso administrativo, mas a auditoria é só do perfil administrador.
+    expect(rotulos(itensDoMenuUsuario(PSICOLOGA, TELAS))).toEqual(["Minha conta", "Configurações", "Usuários"]);
+    expect(rotulos(itensDoMenuUsuario(SECRETARIA, TELAS))).toEqual(["Minha conta"]);
+    expect(rotulos(itensDoMenuUsuario({ ...SECRETARIA, acesso_administrativo: true }, TELAS))).toEqual([
+      "Minha conta",
+      "Configurações",
+      "Usuários",
     ]);
   });
 });

@@ -21,7 +21,11 @@ from app.modulos.auth.schemas import (
     Redefinicao,
 )
 from app.modulos.auth.servico import MENSAGEM_PEDIDO_RECEBIDO, ServicoAutenticacao
-from app.seguranca.acesso import credenciais_bearer, ip_da_requisicao, usuario_atual
+from app.seguranca.acesso import (
+    credenciais_bearer,
+    ip_da_requisicao,
+    usuario_com_senha_provisoria,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["autenticacao"])
 
@@ -41,7 +45,9 @@ def entrar(
 def renovar(
     conexao: Conexao,
     request: Request,
-    usuario: UsuarioLogado = Depends(usuario_atual),
+    # Aceita a senha provisória (DF6-3): a sessão continua enquanto a pessoa
+    # cria a própria senha.
+    usuario: UsuarioLogado = Depends(usuario_com_senha_provisoria),
     credenciais: HTTPAuthorizationCredentials | None = Depends(credenciais_bearer),
 ):
     """Troca o token de login válido por um novo, com nova validade (DF4-6).
@@ -50,7 +56,7 @@ def renovar(
     sessão que passou do limite absoluto, contado do login. Não grava auditoria.
     """
     servico = ServicoAutenticacao(conexao, usuario, ip=ip_da_requisicao(request))
-    # O usuario_atual já recusou a requisição sem token.
+    # A dependência do usuário já recusou a requisição sem token.
     return servico.renovar(credenciais.credentials if credenciais else "")
 
 

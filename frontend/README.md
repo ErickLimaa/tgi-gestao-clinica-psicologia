@@ -306,3 +306,55 @@ respondem com o aviso do servidor) e um psicólogo com um atendimento já realiz
    abre naquele dia.
 9. **Navegador.** A barra de endereço só mostra `/financeiro` e o código da cobrança,
    nunca nome de paciente nem valores.
+
+## Teste manual da F6 (configurações, usuários e auditoria)
+
+Antes, aplique as migrações `002` e `003` no banco (ver "Aplicar o 002 num banco que já
+existe" e "Aplicar o 003 num banco que já existe", no `backend/README.md`) e suba o backend
+e o frontend. Para o Google, o `backend/.env`
+precisa do que está em "Teste manual do Google Calendar" (no `backend/README.md`) e do
+`FRONTEND_URL=http://localhost:5173`.
+
+1. **Configurações, como psicólogo.** Clique no seu nome, no topo, e em "Configurações".
+   O menu da esquerda fica só com Início, Agenda, Pacientes, Prontuários e Financeiro. Mude a duração da sessão e
+   salve ("Configuração salva."). Na grade, clique em "Acrescentar" num dia, cadastre um
+   bloco e veja o dia aparecer na agenda; num dia que já tem horário, use o "+" pequeno
+   depois do último bloco (o balão diz "Acrescentar outro horário"; teste também pelo
+   Tab e Enter). Clique num bloco, exclua (com confirmação) e veja o dia sumir da agenda
+   quando ele ficar sem horário. Tente um bloco que se sobrepõe a outro do mesmo dia e veja a
+   recusa do backend no diálogo.
+2. **Google pela tela.** Em "Google Calendar", clique em "Conectar ao Google Calendar":
+   a mesma aba vai ao Google. Autorize e volte: a tela mostra "Google Calendar
+   conectado.", com quantos agendamentos foram enviados, e a barra de endereço fica só
+   com `/configuracoes`, sem nada depois do `#`. A seção mostra "Conectado desde ...".
+   Crie um agendamento e confira no Google. Clique em "Desconectar", confirme e veja "Não
+   conectado.". Opcional: conecte de novo e cancele no Google; a tela mostra que a
+   autorização foi cancelada.
+3. **Minha conta.** Clique no seu nome, no topo, e em "Minha conta". Troque a senha
+   ("Senha alterada."), saia pelo menu do nome ("Sair", depois da linha separadora) e
+   entre com a nova.
+4. **Senha provisória, como administrador.** Em "Usuários", clique em "Novo usuário" e
+   crie uma secretária com uma senha provisória: a lista mostra a marca "Senha
+   provisória". Saia e entre com ela: aparece só a tela "Crie sua senha", sem menu, só com
+   a nova senha e a confirmação (a provisória não é pedida de novo).
+   Antes de trocar, pelo `http://localhost:8000/docs`, use o token dela (do login em
+   `POST /api/auth/login`) no **Authorize** e chame `GET /api/pacientes`: a resposta é
+   403, com "Troque a senha provisória para continuar." e `"codigo": "senha_provisoria"`.
+   Volte à tela, crie a senha ("Senha criada.") e use o sistema. Entre de novo como
+   administrador: a marca sumiu. Desative a secretária (com confirmação), tente entrar
+   com ela e veja a recusa; reative. Tente "Redefinir senha" no seu próprio usuário e
+   veja "Para trocar a própria senha, use Minha conta.". Na criação, escolha o perfil
+   psicólogo e veja a caixa "Acesso administrativo" marcada e travada. Entre como um
+   psicólogo e abra "Usuários": as linhas de administradores aparecem sem ações, e o perfil
+   administrador não está entre as opções.
+5. **Auditoria, como administrador.** Abra "Auditoria", no menu do nome: as ações dos passos anteriores aparecem, com rótulos
+   em português (por exemplo "Alteração" de "Horário de atendimento"). Filtre por
+   usuário e por ação, e use "Carregar mais" até o botão sumir. Cada consulta aparece no
+   próprio log, como "Visualização" de "Log de auditoria", na consulta seguinte.
+6. **Menus por perfil.** Como secretária, o menu do nome tem só "Minha conta" e "Sair".
+   Como psicólogo, tem "Minha conta", "Configurações", "Usuários" e "Sair", sem
+   "Auditoria". Pelo `/docs`, com o token de um psicólogo, `GET /api/auditoria` responde
+   403. A tela de login não tem "criar conta".
+7. **Navegador.** Nas ferramentas do navegador (F12), confira que o Session Storage tem
+   só `clinica.token`, o Local Storage no máximo `clinica.email`, e que nenhuma senha
+   aparece no Console nem na barra de endereço.

@@ -144,8 +144,9 @@ describe("calendário da agenda", () => {
     expect(await evento(/Carlos Cancelado.*Cancelado pelo profissional/)).toBeTruthy();
   });
 
-  it("o psicólogo vê a própria agenda, sem o seletor de psicólogo", async () => {
-    const api = abrirAgenda(PSICOLOGA, [agendamento()]);
+  it("o psicólogo sem acesso administrativo vê a própria agenda, sem o seletor de psicólogo", async () => {
+    // Estado anterior à migração 003; a tela continua lendo a flag.
+    const api = abrirAgenda({ ...PSICOLOGA, acesso_administrativo: false }, [agendamento()]);
     await evento(/Maria Souza/);
 
     expect(screen.queryByRole("combobox", { name: /Psicólogo/ })).toBeNull();

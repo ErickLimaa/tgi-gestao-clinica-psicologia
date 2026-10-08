@@ -52,7 +52,7 @@ describe("proteção de telas", () => {
   });
 
   it("sem acesso administrativo vê a mensagem", async () => {
-    abrirRestrita(PSICOLOGA, { administrativo: true });
+    abrirRestrita(SECRETARIA, { administrativo: true });
     expect(await screen.findByText("Você não tem acesso a esta tela.")).toBeTruthy();
   });
 
@@ -75,6 +75,6 @@ describe("proteção de telas", () => {
     simularApi({ "POST /api/auth/renovar": () => respostaDeLogin(PSICOLOGA) });
     renderizarApp("/nao-existe");
     expect(await screen.findByText("Endereço não encontrado.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sair" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: PSICOLOGA.nome })).toBeTruthy();
   });
 });

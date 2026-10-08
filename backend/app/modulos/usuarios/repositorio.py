@@ -14,7 +14,8 @@ from datetime import datetime
 from app.base.repositorio import Linha, RepositorioBase
 
 COLUNAS = (
-    "id, nome, email, perfil, acesso_administrativo, crp, ativo, criado_em, atualizado_em"
+    "id, nome, email, perfil, acesso_administrativo, crp, ativo, senha_provisoria, "
+    "criado_em, atualizado_em"
 )
 
 SQL_BUSCAR_POR_ID = f"SELECT {COLUNAS} FROM usuario WHERE id = %s"
@@ -50,8 +51,10 @@ SQL_EXISTE_ADMINISTRATIVO = (
 )
 
 SQL_INSERIR = f"""
-    INSERT INTO usuario (nome, email, senha_hash, perfil, acesso_administrativo, crp)
-    VALUES (%s, %s, %s, %s, %s, %s)
+    INSERT INTO usuario (
+        nome, email, senha_hash, perfil, acesso_administrativo, crp, senha_provisoria
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
     RETURNING {COLUNAS}
 """
 
@@ -72,7 +75,7 @@ SQL_ALTERAR_ATIVO = f"""
 
 SQL_ALTERAR_SENHA = f"""
     UPDATE usuario
-       SET senha_hash = %s, atualizado_em = now()
+       SET senha_hash = %s, senha_provisoria = %s, atualizado_em = now()
      WHERE id = %s AND atualizado_em = %s
     RETURNING {COLUNAS}
 """
@@ -119,9 +122,11 @@ class RepositorioUsuario(RepositorioBase):
         perfil: str,
         acesso_administrativo: bool,
         crp: str | None,
+        senha_provisoria: bool,
     ) -> Linha:
         return self._executar_retornando(
-            SQL_INSERIR, (nome, email, senha_hash, perfil, acesso_administrativo, crp)
+            SQL_INSERIR,
+            (nome, email, senha_hash, perfil, acesso_administrativo, crp, senha_provisoria),
         )
 
     def atualizar_dados(
@@ -145,8 +150,18 @@ class RepositorioUsuario(RepositorioBase):
         return self._executar_retornando(SQL_ALTERAR_ATIVO, (ativo, usuario_id, atualizado_em))
 
     def alterar_senha(
-        self, usuario_id: str, atualizado_em: datetime, senha_hash: str
+        self,
+        usuario_id: str,
+        atualizado_em: datetime,
+        senha_hash: str,
+        *,
+        senha_provisoria: bool,
     ) -> Linha | None:
+        """Grava o hash novo e diz se a senha é provisória (DF6-3).
+
+        Quem chama decide o valor: o administrador grava senha provisória; a
+        própria pessoa, não. O rehash do login repassa o valor que já estava.
+        """
         return self._executar_retornando(
-            SQL_ALTERAR_SENHA, (senha_hash, usuario_id, atualizado_em)
+            SQL_ALTERAR_SENHA, (senha_hash, senha_provisoria, usuario_id, atualizado_em)
         )

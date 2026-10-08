@@ -17,6 +17,13 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   estrangeiras, 3 funções de trigger, 5 triggers e 12 índices adicionais.
 - **Nunca altere esse arquivo sem aprovação explícita do Erick.** Se uma regra não
   couber no modelo atual, pare e apresente o problema.
+- Mudanças aprovadas no banco entram como migrações numeradas, aplicadas em ordem
+  depois do `001`, que não muda. A `002_senha_provisoria.sql` (F6, aprovada pelo Erick)
+  acrescenta `usuario.senha_provisoria boolean NOT NULL DEFAULT false`. A
+  `003_psicologo_administrativo.sql` (F6, aprovada pelo Erick) dá acesso administrativo aos
+  psicólogos atuais e cria a `ck_usuario_psicologo_administrativo`
+  (`perfil <> 'psicologo' OR acesso_administrativo`). Os testes e o README aplicam o `001`,
+  o `002` e o `003`, nessa ordem.
 - Não existe tabela `psicologo`: o psicólogo é um `usuario` com `perfil = 'psicologo'`,
   mais os campos `acesso_administrativo` e `crp`.
 - `interacao_ia` não tem e não terá ligação com `sessao`, `paciente` ou `prontuario`.
@@ -54,7 +61,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   ao backend o nome do paciente na listagem e a lista de psicólogos, a `0.16.0`, e a
   F3.1 (ajustes da agenda), com a rota de horários livres, a `0.17.0`, e a F4
   (prontuário, sessão e sessão por inatividade), a `0.18.0`, e a F5 (financeiro), a
-  `0.19.0`.
+  `0.19.0`, e a F6 (configurações, usuários, auditoria, senha provisória e o retorno do
+  Google pela tela), a `0.20.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -129,7 +137,8 @@ explicando o problema que resolve e o impacto na complexidade.
 - **V4.** O backend impede marcar `realizado` quando o prontuário está encerrado.
 - **V5.** Não se encerra prontuário com sessão em rascunho.
 - **V6.** O psicólogo edita a própria configuração e os próprios horários. Quem tem
-  `acesso_administrativo` edita os de qualquer psicólogo. A secretária só lê.
+  `acesso_administrativo` edita os de qualquer psicólogo. A secretária só lê. Desde a F6,
+  todo psicólogo tem `acesso_administrativo` (migração 003).
 - **V7.** A secretária vê cobranças e registra pagamentos, mas não decide cobrança e
   não acessa dado clínico.
 - **V8.** `agendado` e `confirmado` podem ir para `realizado`, `falta` ou `cancelado`.
@@ -217,7 +226,8 @@ explicando o problema que resolve e o impacto na complexidade.
 - **D-E6-7.** Acesso administrativo dá poder administrativo, nunca clínico. Na agenda,
   o psicólogo com `acesso_administrativo` faz na agenda de qualquer psicólogo o que a
   secretária faz. Marcar `realizado`, `falta` e cancelamento pelo paciente continua
-  exclusivo do psicólogo do atendimento, com ou sem acesso administrativo.
+  exclusivo do psicólogo do atendimento, com ou sem acesso administrativo. Desde a F6,
+  todo psicólogo tem a flag (migração 003).
 - **D-E6-8.** Os filtros `de` e `ate` da listagem são data e hora, em intervalo
   semiaberto: `inicio >= de` e `inicio < ate`. Sem fuso, valem no fuso da clínica.
 - **Sobreposição é do banco.** No agendamento único não há checagem prévia: o
@@ -353,8 +363,9 @@ explicando o problema que resolve e o impacto na complexidade.
   `app/modulos/auditoria/repositorio.py`, o mesmo que já grava o log desde a Etapa 2.
   O nome foi mantido. Os `Literal` de `acao`, `entidade` e `origem` são montados das
   tuplas desse arquivo, que repetem os `CHECK` do banco.
-- **Permissão:** `GET /api/auditoria` só para quem tem `acesso_administrativo`.
-  Secretária e psicólogo sem a flag: 403. Não existe rota de escrita (405).
+- **Permissão:** `GET /api/auditoria` só para o **perfil administrador** (revisto na F6;
+  antes, qualquer um com `acesso_administrativo`). Secretária e psicólogo, com ou sem a
+  flag: 403, pela dependência `usuario_administrador`. Não existe rota de escrita (405).
 - **D-E9-1.** Cada consulta grava `visualizar` / `log_auditoria`, com `entidade_id`
   nulo, na mesma transação e **depois** da leitura: a consulta aparece só na seguinte.
 - **D-E9-2.** Quem consulta vê todas as linhas, inclusive as de prontuário e sessão.
@@ -543,6 +554,53 @@ A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/202
   `registrado_por_nome` (`PagamentoDetalhado`). As respostas de criar e corrigir pagamento
   continuam sem ele; a tela relê o detalhe depois de cada ação.
 
+### Decisões da F6 no backend (senha provisória, perfis e retorno do Google)
+
+- **DF6-3. Senha provisória.** A senha definida pelo administrador, na criação
+  (`POST /api/usuarios`) ou na redefinição (`POST /api/usuarios/{id}/senha`), grava
+  `senha_provisoria = true`. A troca da própria senha e a redefinição pelo link do e-mail
+  gravam `false`; o primeiro administrador (`criar_admin`) nasce com `false`; o rehash do
+  login mantém o valor. O `UsuarioResposta` traz o campo, e com ele o login, a renovação,
+  `GET /api/usuarios/eu` e a lista de usuários.
+- **Bloqueio na dependência:** `usuario_atual` recusa com 403
+  `{"detalhe": "Troque a senha provisória para continuar.", "codigo": "senha_provisoria"}`
+  quem tem senha provisória; vale por padrão para toda rota, inclusive as que vierem
+  depois, e as administrativas (o 403 vem antes da checagem de acesso administrativo).
+  Só três rotas usam `usuario_com_senha_provisoria`, sem a checagem: `GET /api/usuarios/eu`,
+  `POST /api/usuarios/eu/senha` e `POST /api/auth/renovar`. Token inválido e usuário
+  inativo continuam 401. **Toda rota nova usa `usuario_atual`.**
+- **Troca no primeiro acesso:** com `senha_provisoria` verdadeira,
+  `POST /api/usuarios/eu/senha` não exige a `senha_atual` (o login recém-feito já a
+  comprovou; se vier, é ignorada), e a nova precisa ser diferente da provisória, conferida
+  contra o hash atual (422, "A nova senha precisa ser diferente da senha provisória.").
+  Fora do primeiro acesso, a `senha_atual` é obrigatória (422 "Informe a senha atual.",
+  com o campo) e conferida (401 se errada). O administrador não redefine a própria senha
+  por `POST /api/usuarios/{id}/senha` (409, "Para trocar a própria senha, use Minha
+  conta."). A senha provisória não vence.
+- **Todo psicólogo tem acesso administrativo** (migração 003): o backend grava `true` ao
+  criar ou mudar alguém para psicólogo, mesmo que o corpo envie `false`, e o banco recusa
+  o contrário. Com isso, todo psicólogo tem os poderes administrativos da V6 e da D-E6-7
+  (configuração e grade de qualquer psicólogo, agenda de qualquer psicólogo como a
+  secretária, gestão de usuários). O poder clínico não muda: realizado, falta e
+  cancelamento pelo paciente continuam só do psicólogo do atendimento, e o acesso clínico
+  só do responsável pelo prontuário.
+- **Usuários do perfil administrador:** só quem é desse perfil cria usuário administrador,
+  dá esse perfil a alguém na edição e edita, desativa, reativa ou redefine a senha de um
+  administrador. Os demais, mesmo com acesso administrativo, recebem 403. Não há "criar
+  conta" no login: novos usuários são sempre criados por quem tem acesso administrativo.
+- **O acesso administrativo do psicólogo não amplia o clínico nem o financeiro:** ele
+  continua vendo só as cobranças dos próprios atendimentos (D-E8-2) e não acessa o
+  prontuário de que não é responsável (D-E7-2). Testes em `test_financeiro.py` e
+  `test_clinico.py` conferem isso com um psicólogo com a flag.
+- **Retorno do Google:** o callback responde 303 para
+  `{FRONTEND_URL}/configuracoes#google=conectado&enviados=N&falhas=M` ou
+  `#google=erro&motivo=<código>`, com os códigos `recusado` (sem `code`), `invalido`
+  (`state` ausente, adulterado, vencido ou usuário inativo), `sem_permissao`,
+  `nao_configurado`, `indisponivel` e `conflito`. Nunca o `code`, o `state`, o `error` do
+  Google nem o texto do erro. `ServicoIntegracaoGoogle.retorno_da_conexao` captura o
+  `ErroNegocio`, faz `rollback` (sem ele, a dependência faria commit) e devolve o código;
+  `endereco_de_retorno` monta a URL. O schema `ConexaoConcluida` saiu.
+
 ### Decisões da F3 no backend (agenda no frontend)
 
 - **DF3-6.** Só a listagem de agendamentos traz o nome do paciente
@@ -594,7 +652,8 @@ uvicorn app.main:app --reload      # API em http://127.0.0.1:8000/docs
 ```
 
 Os testes de banco usam a `DATABASE_URL` do arquivo `backend/.env`, criam um schema
-temporário, rodam o `001_criacao_banco.sql` dentro dele e apagam no fim.
+temporário, rodam o `001_criacao_banco.sql`, o `002_senha_provisoria.sql` e o
+`003_psicologo_administrativo.sql` dentro dele e apagam no fim.
 
 **Banco: só o local.** Os testes rodam apenas no PostgreSQL local. O banco do
 alwaysdata não é mais usado. O sistema terá um servidor Linux próprio, que ainda será
@@ -669,6 +728,23 @@ relógio da clínica; a conversão fica em `src/utilitarios/relogio.ts`.
 **Usuário logado:** vem do `usuario` da resposta do login e, no F5, da renovação
 (`POST /api/auth/renovar`, DF4-6). Fica só no estado do React, com a validade do token.
 O token nunca é decodificado no frontend.
+
+**Senha provisória (DF6-3):** com `senha_provisoria` verdadeira, a `RotaProtegida` mostra
+só a tela "Crie sua senha" (`auth/TelaCrieSuaSenha.tsx`), sem menu, só com a nova senha e
+a confirmação (a provisória não é pedida de novo). O 403 com `codigo = "senha_provisoria"`
+de qualquer chamada (reconhecido pela `requisicao`, com `ehSenhaProvisoria`) leva a ela
+também.
+
+**Menus (F6):** o menu da esquerda fica só com Início, Agenda, Pacientes, Prontuários e
+Financeiro. O menu do nome, no topo, traz Minha conta (`/minha-conta`, todos),
+Configurações (`/configuracoes`, psicólogo ou acesso administrativo, com
+`ouAdministrativo`), Usuários (`/usuarios`, acesso administrativo) e Auditoria
+(`/auditoria`, só o perfil administrador), cada item só para quem pode, uma linha
+separadora e Sair. Não há botão "Sair" solto. Na lista `TELAS`, `menu: "usuario"` põe a
+tela no menu do nome (`itensDoMenuUsuario`). A auditoria consulta só por ação do usuário,
+porque cada consulta grava `visualizar` (DF6-5). Na tela Usuários, o acesso administrativo
+fica marcado e travado para psicólogo e administrador; quem não é do perfil administrador
+não vê esse perfil entre as opções nem as ações nas linhas de administradores.
 
 **Tela de retorno depois do login:** só na memória do `ContextoAuth`. Guardada na sessão
 expirada e na saída por inatividade, com o id do usuário, e usada só se o login seguinte

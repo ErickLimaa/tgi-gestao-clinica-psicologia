@@ -7,6 +7,7 @@ import {
   renderizarApp,
   respostaDeLogin,
   respostaJson,
+  sairPeloMenu,
   simularApi,
 } from "../testes/auxiliares";
 import { MARCA } from "../marca";
@@ -88,7 +89,7 @@ describe("login", () => {
     sessionStorage.setItem(CHAVE_TOKEN, "token-valido");
     simularApi({ "POST /api/auth/renovar": () => respostaDeLogin(PSICOLOGA) });
     renderizarApp("/");
-    fireEvent.click(await screen.findByRole("button", { name: "Sair" }));
+    await sairPeloMenu(PSICOLOGA.nome);
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeTruthy();
     expect(sessionStorage.getItem(CHAVE_TOKEN)).toBeNull();
   });

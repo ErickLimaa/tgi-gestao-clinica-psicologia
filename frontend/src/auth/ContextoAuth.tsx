@@ -8,13 +8,21 @@
 //   o token é renovado na metade da validade. Sem uso, a sessão é encerrada.
 // - Com texto clínico não salvo (ProtecaoDeTexto), a saída por inatividade ou o
 //   401 abrem o diálogo de reentrada, para o texto não se perder (DF4-3).
+// - Com senha provisória (DF6-3), a RotaProtegida mostra só a tela "Crie sua
+//   senha". O 403 de senha provisória de qualquer chamada leva a ela também.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { entrar as entrarNaApi, renovarToken } from "../api/auth";
-import { definirAoExpirarSessao, ErroApi, MENSAGEM_GENERICA, MENSAGEM_SESSAO_EXPIRADA } from "../api/cliente";
+import {
+  definirAoExigirTrocaDeSenha,
+  definirAoExpirarSessao,
+  ErroApi,
+  MENSAGEM_GENERICA,
+  MENSAGEM_SESSAO_EXPIRADA,
+} from "../api/cliente";
 import type { LoginResposta, Usuario } from "../api/tipos";
 import { DialogoReentrada } from "./DialogoReentrada";
 import { apagarToken, guardarToken, lerToken } from "./token";
@@ -70,6 +78,8 @@ interface ValorAuth {
    * reentrada e repete a operação, sem sair da tela (DF4-3).
    */
   comReentrada: <T>(acao: () => Promise<T>) => Promise<T>;
+  /** Depois da troca da senha provisória: o sistema abre normalmente (DF6-3). */
+  concluirTrocaDeSenha: () => void;
 }
 
 const ContextoAuth = createContext<ValorAuth | null>(null);
@@ -162,6 +172,19 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
     definirAoExpirarSessao(() => encerrar(MENSAGEM_SESSAO_EXPIRADA));
     return () => definirAoExpirarSessao(null);
   }, [encerrar]);
+
+  // 403 de senha provisória (DF6-3), como a senha redefinida pelo
+  // administrador durante a sessão: só a tela "Crie sua senha" fica.
+  useEffect(() => {
+    definirAoExigirTrocaDeSenha(() =>
+      setUsuario((atual) => (atual && !atual.senha_provisoria ? { ...atual, senha_provisoria: true } : atual)),
+    );
+    return () => definirAoExigirTrocaDeSenha(null);
+  }, []);
+
+  const concluirTrocaDeSenha = useCallback(() => {
+    setUsuario((atual) => (atual ? { ...atual, senha_provisoria: false } : atual));
+  }, []);
 
   // F5: entra pela renovação, que devolve o usuário e a validade do token.
   useEffect(() => {
@@ -326,6 +349,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
       protegerTexto,
       temTextoProtegido,
       comReentrada,
+      concluirTrocaDeSenha,
     }),
     [
       usuario,
@@ -339,6 +363,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
       protegerTexto,
       temTextoProtegido,
       comReentrada,
+      concluirTrocaDeSenha,
     ],
   );
 

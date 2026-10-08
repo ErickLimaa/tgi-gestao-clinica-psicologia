@@ -4,22 +4,27 @@ import {
   AppBar,
   Box,
   Button,
+  Divider,
   Drawer,
   IconButton,
   List,
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
   Toolbar,
   Typography,
 } from "@mui/material";
+import AccountCircleIcon from "@mui/icons-material/AccountCircle";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import LogoutIcon from "@mui/icons-material/Logout";
 import MenuIcon from "@mui/icons-material/Menu";
 
 import { useAuth } from "../auth/ContextoAuth";
 import { MARCA } from "../marca";
 import { CarregandoTela } from "./CarregandoTela";
-import { itensDoMenu } from "./telas";
+import { itensDoMenu, itensDoMenuUsuario } from "./telas";
 
 const LARGURA_MENU = 240;
 
@@ -31,6 +36,7 @@ export function Layout() {
   const { usuario, sair } = useAuth();
   const local = useLocation();
   const [gavetaAberta, setGavetaAberta] = useState(false);
+  const [menuUsuario, setMenuUsuario] = useState<HTMLElement | null>(null);
 
   // A RotaProtegida em volta do Layout garante o usuário.
   if (!usuario) {
@@ -84,12 +90,59 @@ export function Layout() {
               {MARCA.nome}
             </Typography>
           </Box>
-          <Typography variant="body2" noWrap sx={{ mr: 2, display: { xs: "none", sm: "block" } }}>
-            {usuario.nome}
-          </Typography>
-          <Button color="inherit" startIcon={<LogoutIcon />} onClick={sair}>
-            Sair
+          {/* Menu do nome (DF6-1): Minha conta, as telas de administração que a
+              pessoa pode abrir, uma linha separadora e Sair. */}
+          <Button
+            id="botao-menu-usuario"
+            color="inherit"
+            startIcon={<AccountCircleIcon />}
+            endIcon={<ArrowDropDownIcon />}
+            aria-haspopup="menu"
+            aria-controls={menuUsuario ? "menu-usuario" : undefined}
+            aria-expanded={menuUsuario ? "true" : undefined}
+            onClick={(evento) => setMenuUsuario(evento.currentTarget)}
+            sx={{ textTransform: "none", minWidth: 0 }}
+          >
+            <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+              {usuario.nome}
+            </Box>
           </Button>
+          <Menu
+            id="menu-usuario"
+            anchorEl={menuUsuario}
+            open={menuUsuario !== null}
+            onClose={() => setMenuUsuario(null)}
+            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+            transformOrigin={{ vertical: "top", horizontal: "right" }}
+            slotProps={{ list: { "aria-labelledby": "botao-menu-usuario" } }}
+          >
+            {itensDoMenuUsuario(usuario).map(({ caminho, rotulo, icone: Icone }) => (
+              <MenuItem
+                key={caminho}
+                component={NavLink}
+                to={caminho}
+                selected={ativo(caminho, local.pathname)}
+                onClick={() => setMenuUsuario(null)}
+              >
+                <ListItemIcon>
+                  <Icone fontSize="small" />
+                </ListItemIcon>
+                {rotulo}
+              </MenuItem>
+            ))}
+            <Divider />
+            <MenuItem
+              onClick={() => {
+                setMenuUsuario(null);
+                sair();
+              }}
+            >
+              <ListItemIcon>
+                <LogoutIcon fontSize="small" />
+              </ListItemIcon>
+              Sair
+            </MenuItem>
+          </Menu>
         </Toolbar>
       </AppBar>
 

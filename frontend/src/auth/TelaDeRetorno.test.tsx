@@ -11,6 +11,7 @@ import {
   renderizarAppComEndereco,
   respostaDeLogin,
   respostaJson,
+  sairPeloMenu,
   SECRETARIA,
   simularApiLogado,
 } from "../testes/auxiliares";
@@ -62,7 +63,7 @@ describe("tela de retorno depois do login", () => {
     abrirDetalheLogado();
     await screen.findByRole("heading", { name: "Maria Souza" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Sair" }));
+    await sairPeloMenu(PSICOLOGA.nome);
     await screen.findByRole("button", { name: "Entrar" });
     await entrarComo(SECRETARIA);
 
@@ -74,7 +75,7 @@ describe("tela de retorno depois do login", () => {
     abrirDetalheLogado();
     await screen.findByRole("heading", { name: "Maria Souza" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Sair" }));
+    await sairPeloMenu(PSICOLOGA.nome);
     await screen.findByRole("button", { name: "Entrar" });
     await entrarComo(PSICOLOGA);
 

@@ -132,7 +132,9 @@ class UsuarioAlterar(BaseModel):
 
 
 class TrocaDeSenha(BaseModel):
-    senha_atual: str
+    # Opcional só no primeiro acesso, com a senha provisória (DF6-3): fora dele,
+    # o serviço exige a senha atual.
+    senha_atual: str | None = None
     senha_nova: str
 
     @field_validator("senha_nova")
@@ -163,6 +165,9 @@ class UsuarioResposta(BaseModel):
     acesso_administrativo: bool
     crp: str | None
     ativo: bool
+    # DF6-3: verdadeiro enquanto a pessoa não trocar a senha definida pelo
+    # administrador. Nesse estado, só a troca da própria senha é aceita.
+    senha_provisoria: bool
     criado_em: datetime
     atualizado_em: datetime
 

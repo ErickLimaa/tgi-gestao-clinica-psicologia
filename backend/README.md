@@ -68,7 +68,8 @@ python -m app.criar_admin
 
 O comando pergunta nome, e-mail, perfil, CRP (só para psicólogo) e a senha, sem mostrar a
 digitação. O usuário é criado com acesso administrativo. Se já existir alguém com esse
-acesso, o comando recusa rodar: os próximos usuários são criados pela API.
+acesso, o comando recusa rodar: os próximos usuários são criados pela API. A senha do
+primeiro usuário é a dele mesmo, e não é provisória.
 
 A senha precisa ter pelo menos 10 caracteres, com letra maiúscula, letra minúscula, número
 e caractere especial.
@@ -84,13 +85,46 @@ desde o login. As demais rotas esperam o cabeçalho:
 Authorization: Bearer <token>
 ```
 
-Na documentação em `/docs`, use o botão **Authorize** e cole o token. Não existe
-renovação: quando o token vence, é preciso entrar de novo.
+Na documentação em `/docs`, use o botão **Authorize** e cole o token.
+
+**Renovação e limite da sessão (DF4-6):** o token vale 30 minutos, que é também o tempo
+de inatividade. `POST /api/auth/renovar`, com o token de login ainda válido, devolve um
+novo no formato do login, com `expira_em` e `validade_segundos`. O frontend faz isso
+sozinho, na metade da validade, enquanto há atividade na tela (teclado, mouse, toque ou
+rolagem); sem atividade pelo tempo da validade, a sessão termina. A renovação mantém a
+hora do login original, e nenhum token vale além de 12 horas desde ele: depois disso, a
+renovação responde 401 ("Sua sessão chegou ao tempo máximo. Entre novamente."). Também
+recusa (401) o token vencido, o de outra finalidade e o de usuário desativado. A
+renovação não grava auditoria. Pelo `/docs`, não há renovação automática: quando o token
+vence, chame `POST /api/auth/renovar` antes disso ou entre de novo.
 
 **Esqueci minha senha:** `POST /api/auth/esqueci-senha`, com `email`, responde sempre 202
 com a mesma mensagem, exista ou não o e-mail, e envia por e-mail um link que vale 30
 minutos e uma única vez. `POST /api/auth/redefinir-senha`, com `token` e `senha_nova`,
 troca a senha e responde 204. Sem `SMTP_USUARIO` e `SMTP_SENHA`, o pedido responde 503.
+
+**Senha provisória (DF6-3):** a senha que o administrador define, ao criar o usuário
+(`POST /api/usuarios`) ou ao redefinir a senha dele (`POST /api/usuarios/{id}/senha`), é
+provisória. O login, a renovação e `GET /api/usuarios/eu` trazem `senha_provisoria: true`.
+Enquanto for assim, toda rota autenticada responde 403 com
+`{"detalhe": "Troque a senha provisória para continuar.", "codigo": "senha_provisoria"}`,
+exceto `GET /api/usuarios/eu`, `POST /api/usuarios/eu/senha` e `POST /api/auth/renovar`.
+A troca da própria senha e a redefinição pelo link do e-mail encerram a senha provisória.
+No primeiro acesso, a troca (`POST /api/usuarios/eu/senha`) recebe só `senha_nova`: o
+login recém-feito já comprovou a senha provisória. A nova precisa ser diferente dela
+(422). Fora do primeiro acesso, a `senha_atual` é obrigatória (422 sem ela, 401 se
+errada). O administrador não redefine a própria senha pelo
+`POST /api/usuarios/{id}/senha` (409): usa a troca da própria senha. A senha provisória
+não vence.
+
+**Perfis e acesso administrativo (F6):** todo psicólogo tem acesso administrativo (migração
+`003`); o backend grava `true` ao criar ou mudar alguém para psicólogo. Só o perfil
+administrador cria usuários desse perfil, dá esse perfil a alguém e edita, desativa,
+reativa ou redefine a senha de um administrador; os demais recebem 403. O acesso
+administrativo do psicólogo não amplia o clínico nem o financeiro: ele continua vendo só
+as cobranças dos próprios atendimentos e só os prontuários de que é responsável. A consulta da auditoria
+(`GET /api/auditoria`) é só do perfil administrador. Não há "criar conta" no login: novos
+usuários são sempre criados por quem tem acesso administrativo.
 
 ## Testar
 
@@ -145,8 +179,9 @@ export CORS_ORIGENS="http://localhost:3000"
 ## Banco de dados nos testes
 
 Os testes que usam banco criam um **schema temporário** no banco apontado por `DATABASE_URL`,
-rodam o `sql/001_criacao_banco.sql` dentro dele, testam contra as restrições e os triggers
-reais e apagam o schema no fim. Nada fica gravado.
+rodam o `sql/001_criacao_banco.sql`, o `sql/002_senha_provisoria.sql` e o
+`sql/003_psicologo_administrativo.sql` dentro dele, nessa ordem, testam contra as restrições e os triggers reais e apagam o schema no fim. Nada fica
+gravado.
 
 Sem `DATABASE_URL` configurada, esses testes são ignorados e os demais rodam normalmente.
 
@@ -205,9 +240,15 @@ uvicorn app.main:app --reload
 2. Chame `GET /api/integracoes/google/autorizar` e copie a `url` da resposta.
 3. Abra a URL no navegador, escolha a conta de teste, passe pelo aviso de app não
    verificado ("Continuar") e autorize. O link vale 10 minutos.
-4. O navegador volta para `/api/integracoes/google/callback` e mostra
-   `{"conectada": true, "enviados": N, "falhas": 0}`, com N igual ao número de
-   agendamentos futuros em aberto desse psicólogo.
+4. O navegador passa por `/api/integracoes/google/callback`, que o redireciona para a
+   tela de configurações do frontend (`FRONTEND_URL`, F6), com o resultado no fragmento:
+   `http://localhost:5173/configuracoes#google=conectado&enviados=N&falhas=0`, com N
+   igual ao número de agendamentos futuros em aberto desse psicólogo. Com o frontend
+   rodando, a tela mostra o resultado e limpa o endereço. Se a autorização for recusada
+   no Google, o fragmento é `#google=erro&motivo=recusado`; com o link vencido ou
+   adulterado, `motivo=invalido`. O endereço nunca leva o `code`, o `state` nem o token.
+   Pela tela, o mesmo fluxo começa no botão "Conectar ao Google Calendar" (ver "Teste
+   manual da F6").
 5. No Google Calendar, a agenda **"Clínica - Atendimentos"** aparece na lista da esquerda.
 
 **5. Confira cada mudança** no Google Calendar, recarregando a página a cada passo:
@@ -345,6 +386,58 @@ mostra "O link de redefinição é inválido ou expirou. Peça um novo.".
 administrativo): há uma linha `editar` / `usuario` com o próprio usuário como autor. O
 pedido do link não grava nada.
 
+## Teste manual da F6 (configurações, usuários e auditoria)
+
+Antes, aplique as migrações `002` e `003` no banco (ver "Aplicar o 002 num banco que já
+existe" e "Aplicar o 003 num banco que já existe", no `backend/README.md`) e suba o backend
+e o frontend. Para o Google, o `backend/.env`
+precisa do que está em "Teste manual do Google Calendar" (no `backend/README.md`) e do
+`FRONTEND_URL=http://localhost:5173`.
+
+1. **Configurações, como psicólogo.** Clique no seu nome, no topo, e em "Configurações".
+   O menu da esquerda fica só com Início, Agenda, Pacientes, Prontuários e Financeiro. Mude a duração da sessão e
+   salve ("Configuração salva."). Na grade, clique em "Acrescentar" num dia, cadastre um
+   bloco e veja o dia aparecer na agenda; num dia que já tem horário, use o "+" pequeno
+   depois do último bloco (o balão diz "Acrescentar outro horário"; teste também pelo
+   Tab e Enter). Clique num bloco, exclua (com confirmação) e veja o dia sumir da agenda
+   quando ele ficar sem horário. Tente um bloco que se sobrepõe a outro do mesmo dia e veja a
+   recusa do backend no diálogo.
+2. **Google pela tela.** Em "Google Calendar", clique em "Conectar ao Google Calendar":
+   a mesma aba vai ao Google. Autorize e volte: a tela mostra "Google Calendar
+   conectado.", com quantos agendamentos foram enviados, e a barra de endereço fica só
+   com `/configuracoes`, sem nada depois do `#`. A seção mostra "Conectado desde ...".
+   Crie um agendamento e confira no Google. Clique em "Desconectar", confirme e veja "Não
+   conectado.". Opcional: conecte de novo e cancele no Google; a tela mostra que a
+   autorização foi cancelada.
+3. **Minha conta.** Clique no seu nome, no topo, e em "Minha conta". Troque a senha
+   ("Senha alterada."), saia pelo menu do nome ("Sair", depois da linha separadora) e
+   entre com a nova.
+4. **Senha provisória, como administrador.** Em "Usuários", clique em "Novo usuário" e
+   crie uma secretária com uma senha provisória: a lista mostra a marca "Senha
+   provisória". Saia e entre com ela: aparece só a tela "Crie sua senha", sem menu, só com
+   a nova senha e a confirmação (a provisória não é pedida de novo).
+   Antes de trocar, pelo `http://localhost:8000/docs`, use o token dela (do login em
+   `POST /api/auth/login`) no **Authorize** e chame `GET /api/pacientes`: a resposta é
+   403, com "Troque a senha provisória para continuar." e `"codigo": "senha_provisoria"`.
+   Volte à tela, crie a senha ("Senha criada.") e use o sistema. Entre de novo como
+   administrador: a marca sumiu. Desative a secretária (com confirmação), tente entrar
+   com ela e veja a recusa; reative. Tente "Redefinir senha" no seu próprio usuário e
+   veja "Para trocar a própria senha, use Minha conta.". Na criação, escolha o perfil
+   psicólogo e veja a caixa "Acesso administrativo" marcada e travada. Entre como um
+   psicólogo e abra "Usuários": as linhas de administradores aparecem sem ações, e o perfil
+   administrador não está entre as opções.
+5. **Auditoria, como administrador.** Abra "Auditoria", no menu do nome: as ações dos passos anteriores aparecem, com rótulos
+   em português (por exemplo "Alteração" de "Horário de atendimento"). Filtre por
+   usuário e por ação, e use "Carregar mais" até o botão sumir. Cada consulta aparece no
+   próprio log, como "Visualização" de "Log de auditoria", na consulta seguinte.
+6. **Menus por perfil.** Como secretária, o menu do nome tem só "Minha conta" e "Sair".
+   Como psicólogo, tem "Minha conta", "Configurações", "Usuários" e "Sair", sem
+   "Auditoria". Pelo `/docs`, com o token de um psicólogo, `GET /api/auditoria` responde
+   403. A tela de login não tem "criar conta".
+7. **Navegador.** Nas ferramentas do navegador (F12), confira que o Session Storage tem
+   só `clinica.token`, o Local Storage no máximo `clinica.email`, e que nenhuma senha
+   aparece no Console nem na barra de endereço.
+
 ## Estrutura
 
 ```
@@ -371,7 +464,9 @@ backend/
 │       ├── pacientes/ # pacientes e responsáveis legais
 │       └── usuarios/  # gestão de usuários
 ├── sql/
-│   └── 001_criacao_banco.sql   # cópia do script oficial do banco
+│   ├── 001_criacao_banco.sql   # cópia do script oficial do banco
+│   ├── 002_senha_provisoria.sql # migração: coluna usuario.senha_provisoria (F6)
+│   └── 003_psicologo_administrativo.sql # migração: todo psicólogo com acesso administrativo (F6)
 ├── tests/
 ├── requirements.txt
 ├── requirements-dev.txt
@@ -386,13 +481,111 @@ Para criar o banco localmente:
 ```bash
 psql -U postgres -c "CREATE DATABASE clinica_psicologia;"
 psql -U postgres -d clinica_psicologia -v ON_ERROR_STOP=1 -f sql/001_criacao_banco.sql
+psql -U postgres -d clinica_psicologia -v ON_ERROR_STOP=1 -f sql/002_senha_provisoria.sql
+psql -U postgres -d clinica_psicologia -v ON_ERROR_STOP=1 -f sql/003_psicologo_administrativo.sql
 ```
 
-No fim deve aparecer:
+No fim de cada um deve aparecer, nesta ordem:
 
 ```
 NOTICE:  Validação concluída: 15 tabelas, 19 FKs, 1 EXCLUDE, 3 funções, 5 triggers e 12 índices adicionais.
+NOTICE:  Validação concluída: coluna usuario.senha_provisoria criada.
+NOTICE:  Validação concluída: todo psicólogo tem acesso administrativo.
 ```
+
+O `001` nunca é alterado. Mudanças no banco entram como migrações numeradas, aplicadas em
+ordem depois dele.
+
+### Aplicar o 002 num banco que já existe
+
+Para quem já tem o banco criado só com o `001` (com usuários, pacientes e agendamentos):
+
+1. Pare a API (`Ctrl+C` no terminal do `uvicorn`). Com a coluna nova no código e não no
+   banco, toda rota que lê usuário falharia.
+2. Faça uma cópia do banco, por segurança:
+
+   ```bash
+   pg_dump -U postgres -d clinica_psicologia -F c -f clinica_antes_do_002.dump
+   ```
+
+3. Confira se o `002` ainda não foi aplicado. A consulta abaixo deve voltar vazia:
+
+   ```bash
+   psql -U postgres -d clinica_psicologia -c "SELECT column_name FROM information_schema.columns WHERE table_name = 'usuario' AND column_name = 'senha_provisoria';"
+   ```
+
+4. Aplique o script, dentro da pasta `backend`:
+
+   ```bash
+   psql -U postgres -d clinica_psicologia -v ON_ERROR_STOP=1 -f sql/002_senha_provisoria.sql
+   ```
+
+   Deve aparecer `NOTICE:  Validação concluída: coluna usuario.senha_provisoria criada.`.
+   O script roda numa única transação: se algo falhar, nada muda. Rodado uma segunda vez,
+   ele falha com `column "senha_provisoria" of relation "usuario" already exists`, sem
+   alterar nada.
+5. Todos os usuários que já existiam ficam com `senha_provisoria = false` e continuam
+   entrando normalmente. Confira:
+
+   ```bash
+   psql -U postgres -d clinica_psicologia -c "SELECT email, senha_provisoria FROM usuario ORDER BY email;"
+   ```
+
+6. Suba a API de novo (`uvicorn app.main:app --reload`).
+
+Se precisar voltar atrás, restaure a cópia do passo 2 (`pg_restore -U postgres -d
+clinica_psicologia --clean clinica_antes_do_002.dump`) e use a versão anterior do código.
+
+### Aplicar o 003 num banco que já existe
+
+O `003` marca todos os psicólogos atuais com acesso administrativo e acrescenta a
+restrição `ck_usuario_psicologo_administrativo`, que passa a recusar psicólogo sem esse
+acesso. Precisa do `002` já aplicado.
+
+1. Pare a API (`Ctrl+C` no terminal do `uvicorn`).
+2. Faça uma cópia do banco, por segurança:
+
+   ```bash
+   pg_dump -U postgres -d clinica_psicologia -F c -f clinica_antes_do_003.dump
+   ```
+
+3. Confira se o `002` já foi aplicado e o `003` ainda não. A primeira consulta deve
+   mostrar `senha_provisoria`; a segunda deve voltar vazia:
+
+   ```bash
+   psql -U postgres -d clinica_psicologia -c "SELECT column_name FROM information_schema.columns WHERE table_name = 'usuario' AND column_name = 'senha_provisoria';"
+   psql -U postgres -d clinica_psicologia -c "SELECT conname FROM pg_constraint WHERE conname = 'ck_usuario_psicologo_administrativo';"
+   ```
+
+4. Veja quais psicólogos vão ganhar o acesso administrativo (para conferir depois):
+
+   ```bash
+   psql -U postgres -d clinica_psicologia -c "SELECT nome, email FROM usuario WHERE perfil = 'psicologo' AND NOT acesso_administrativo ORDER BY nome;"
+   ```
+
+5. Aplique o script, dentro da pasta `backend`:
+
+   ```bash
+   psql -U postgres -d clinica_psicologia -v ON_ERROR_STOP=1 -f sql/003_psicologo_administrativo.sql
+   ```
+
+   Deve aparecer `NOTICE:  Validação concluída: todo psicólogo tem acesso administrativo.`.
+   O script roda numa única transação: se algo falhar, nada muda. Os psicólogos alterados
+   recebem `atualizado_em = now()`; a migração não grava auditoria. Rodado uma segunda vez,
+   ele falha com `constraint "ck_usuario_psicologo_administrativo" for relation "usuario"
+   already exists`, sem alterar nada.
+6. Confira que nenhum psicólogo ficou sem o acesso (a consulta deve voltar vazia):
+
+   ```bash
+   psql -U postgres -d clinica_psicologia -c "SELECT email FROM usuario WHERE perfil = 'psicologo' AND NOT acesso_administrativo;"
+   ```
+
+7. Suba a API de novo (`uvicorn app.main:app --reload`). Com o acesso administrativo, os
+   psicólogos passam a ver, no menu do nome, Configurações (de qualquer psicólogo) e
+   Usuários. A Auditoria continua só do perfil administrador.
+
+Se precisar voltar atrás, restaure a cópia do passo 2 (`pg_restore -U postgres -d
+clinica_psicologia --clean clinica_antes_do_003.dump`) e use a versão anterior do código.
 
 ## Convenções
 

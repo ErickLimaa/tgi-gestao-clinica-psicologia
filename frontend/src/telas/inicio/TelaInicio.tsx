@@ -6,6 +6,8 @@
 // - para a secretária e o psicólogo, as cobranças vencidas (F5, DF5-4): para a
 //   secretária, de todos os psicólogos; para o psicólogo, só as dele (o backend
 //   garante). O administrador não acessa o financeiro e não vê o cartão.
+// - para o psicólogo sem grade de horários, o aviso com o link para as
+//   configurações (F6): sem grade, a agenda não oferece horário.
 
 import { useEffect, useState } from "react";
 import { Link as LinkDoRoteador, useNavigate } from "react-router";
@@ -26,6 +28,7 @@ import {
 } from "@mui/material";
 
 import { listarAgendamentos } from "../../api/agenda";
+import { listarHorarios } from "../../api/configuracao";
 import { listarCobrancas } from "../../api/financeiro";
 import { criarSessao } from "../../api/clinico";
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
@@ -245,6 +248,37 @@ function RealizadosSemSessao() {
   );
 }
 
+export const AVISO_SEM_GRADE = "Cadastre seus horários de atendimento para usar a agenda.";
+
+function AvisoSemGrade({ psicologoId }: { psicologoId: string }) {
+  const [semGrade, setSemGrade] = useState(false);
+
+  useEffect(() => {
+    const controle = new AbortController();
+    listarHorarios(psicologoId, controle.signal)
+      .then((blocos) => setSemGrade(blocos.length === 0))
+      // Sem a grade, o aviso não aparece; os outros cartões seguem.
+      .catch(() => undefined);
+    return () => controle.abort();
+  }, [psicologoId]);
+
+  if (!semGrade) {
+    return null;
+  }
+  return (
+    <Alert
+      severity="warning"
+      action={
+        <Button component={LinkDoRoteador} to="/configuracoes" color="inherit" size="small">
+          Cadastrar horários
+        </Button>
+      }
+    >
+      {AVISO_SEM_GRADE}
+    </Alert>
+  );
+}
+
 export function TelaInicio() {
   const { usuario } = useAuth();
   if (!usuario) {
@@ -260,6 +294,7 @@ export function TelaInicio() {
         {usuario.acesso_administrativo ? ", com acesso administrativo" : ""}.
       </Typography>
       <Stack spacing={3} sx={{ maxWidth: 1000 }}>
+        {usuario.perfil === "psicologo" && <AvisoSemGrade psicologoId={usuario.id} />}
         <AtendimentosDeHoje usuario={usuario} />
         {(usuario.perfil === "secretaria" || usuario.perfil === "psicologo") && <CobrancasVencidas />}
         {usuario.perfil === "psicologo" && <RealizadosSemSessao />}

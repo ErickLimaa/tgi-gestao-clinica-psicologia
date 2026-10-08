@@ -141,15 +141,14 @@ commit, como no backend.
 | **F3.1** (concluída) | Ajustes da agenda: novo visual, dias sem grade ocultos e escolha de data e depois de horário livre (`docs/ETAPA_F3_1.md`; decisões na seção 11) |
 | **F4** (concluída) | Prontuário, sessões, adendos, encerramento e reabertura; as cinco sugestões do `SUGESTOES.md`; sessão por inatividade (`docs/ETAPA_F4.md`; decisões na seção 12) |
 | **F5** (concluída) | Financeiro: lista com filtros e totais, detalhe da cobrança com pagamentos e ações, atalhos na agenda, no paciente e na tela inicial (`docs/ETAPA_F5.md`; decisões na seção 13) |
-| **F6** | Configuração, horários, integração com o Google, usuários e auditoria |
+| **F6** (concluída) | Configurações (atendimento, grade de horários e Google), Minha conta, usuários com senha provisória e auditoria (`docs/ETAPA_F6.md`; decisões na seção 14) |
 | **F7** | Assistente de IA, com menção `@` e aprovação de sugestões |
 
 A ordem segue a dependência das telas e deixa a IA por último, porque ela usa a
 agenda pronta para aprovar sugestões.
 
-**Antes da F6:** o callback do Google hoje devolve um JSON. Como previsto na
-Etapa 10, ele passa a redirecionar para a tela de integração. É uma mudança
-pequena no backend, feita junto com a F6.
+**Na F6:** o callback do Google, que devolvia JSON, passou a redirecionar para a
+tela de configurações, como previsto na Etapa 10 (seção 14).
 
 ---
 
@@ -570,3 +569,79 @@ naquele dia; o `CampoBuscaPaciente` ganhou `incluirInativos`, usado só no Finan
 
 **Pontos em aberto, para decisão do Erick:** recibo ou exportação dos pagamentos (por
 exemplo, para o Receita Saúde) e relatório financeiro por período além dos três totais.
+
+---
+
+## 14. Decisões da Etapa F6 (configurações, usuários e auditoria)
+
+Aprovadas pelo Erick em 08/10/2026. Especificação em `docs/ETAPA_F6.md`. Nenhuma
+biblioteca nova. No backend, versão `0.20.0`, com as migrações `002_senha_provisoria.sql`
+e `003_psicologo_administrativo.sql`. Os ajustes pedidos pelo Erick antes do commit
+(08/10/2026) já estão incorporados abaixo.
+
+- **DF6-1. Quatro telas novas e os menus.** O menu da esquerda fica só com Início,
+  Agenda, Pacientes, Prontuários e Financeiro. As telas novas ficam no menu do nome, no
+  topo, cada uma só para quem pode, seguidas de uma linha separadora e de "Sair" (não há
+  mais o botão "Sair" solto): **Minha conta** (`/minha-conta`, todos os perfis): dados
+  só leitura e troca da própria senha. **Configurações** (`/configuracoes`): o
+  psicólogo, para a própria; quem tem acesso administrativo, para qualquer psicólogo, num
+  seletor (`ouAdministrativo` na lista `TELAS`). A secretária não vê. **Usuários**
+  (`/usuarios`): acesso administrativo. **Auditoria** (`/auditoria`): só o perfil
+  administrador. Na lista `TELAS`, `menu: "usuario"` põe a tela no menu do nome
+  (`itensDoMenuUsuario`).
+- **DF6-2. Grade de horários visual.** Os sete dias, com os blocos ("08:00 às 12:00").
+  Dia sem horário: "Sem atendimento" e o botão "+ Acrescentar". Dia com horário: um
+  ícone "+" pequeno logo depois do último bloco, com o balão "Acrescentar outro horário",
+  acessível pelo teclado e com o nome do dia no rótulo. Clicar num bloco abre a edição,
+  com a exclusão (com confirmação). O aviso: "Os agendamentos já marcados não mudam; a grade vale para os
+  próximos.". Sobreposição (409) e hora inválida (422) mostram o `detalhe`.
+- **DF6-3. Senha provisória com troca obrigatória** (decisão do Erick, com a mudança no
+  banco aprovada). A senha definida pelo administrador, na criação ou na redefinição, é
+  provisória. Com `senha_provisoria` verdadeira, a `RotaProtegida` mostra só a tela
+  "Crie sua senha" (`auth/TelaCrieSuaSenha.tsx`), sem menu, com "Sair", só com a nova
+  senha e a confirmação: o login recém-feito já comprovou a senha provisória, e o
+  backend não a exige nesse caso. Nada da senha fica guardado. O backend recusa as outras
+  rotas com 403 e `codigo = "senha_provisoria"`; a `requisicao` reconhece esse código
+  (`ehSenhaProvisoria`) e o `ContextoAuth` leva à tela de troca, como quando o
+  administrador redefine a senha durante a sessão. Depois da troca, "Senha criada." e o
+  sistema abre normalmente. A nova senha precisa ser diferente da provisória (422 do
+  backend), e o administrador não redefine a própria senha pela tela de usuários (409:
+  "Para trocar a própria senha, use Minha conta."). A senha provisória não vence.
+- **DF6-4. Google pela tela.** Estado (conectado desde quando e os pendentes), "Conectar
+  ao Google Calendar" (na mesma aba, com a URL devolvida pela API), "Reenviar pendentes"
+  e "Desconectar" (com confirmação). Só na configuração do próprio psicólogo. O backend
+  volta para `/configuracoes#google=conectado&enviados=N&falhas=M` ou
+  `#google=erro&motivo=<código>`; a tela traduz o código (`retornoGoogle.ts`), mostra a
+  mensagem e limpa o fragmento.
+- **DF6-5. Auditoria sem repetir leituras.** Cada consulta grava `visualizar` (D-E9-1):
+  a tela consulta ao abrir (uma vez, mesmo no modo estrito do React), a cada mudança de
+  filtro e no "Carregar mais" (cursor `proximo`, sem repetir linhas). Nunca em
+  intervalos. Ações, entidades e origens com rótulos em português (`rotulos.ts`); o
+  usuário nulo aparece como "Tentativa de login"; o identificador do registro, abreviado,
+  com o completo num balão, e o IP num balão. O período é de dia inteiro: o "até" vai
+  como o início do dia seguinte.
+
+**Outros pontos da implementação:**
+
+- A configuração de atendimento e a edição de usuário seguem a DF2-5 no 409; o bloco de
+  horário também, relendo a grade.
+- Sem configuração (psicólogo anterior à Etapa 4), a tela mostra os padrões e o `PUT` a
+  cria (D-E4-2).
+- As travas sobre si mesmo (desativar, tirar o próprio acesso administrativo e redefinir
+  a própria senha) são do backend; a tela mostra as ações e o `detalhe` da recusa.
+- A troca da própria senha usa `semSairNo401`: a senha atual errada (401) é erro do
+  formulário, e não sessão expirada.
+- Tela inicial: o psicólogo sem grade vê "Cadastre seus horários de atendimento para usar
+  a agenda.", com o link para as configurações.
+- Todo psicólogo tem acesso administrativo (migração 003): na tela Usuários, a caixa
+  "Acesso administrativo" fica marcada e travada para psicólogo e administrador. Quem não
+  é do perfil administrador não vê esse perfil entre as opções nem as ações nas linhas de
+  administradores (o backend recusa com 403 de qualquer forma).
+- Não há "criar conta" na tela de login: novos usuários são sempre criados por quem tem
+  acesso administrativo.
+- Nos testes, a psicóloga de exemplo (`PSICOLOGA`) tem acesso administrativo. Os casos que
+  conferem a leitura da flag com `false` (agenda, menu e configurações) usam uma cópia
+  explícita, marcada como estado anterior à migração 003.
+
+**Pontos em aberto, para decisão do Erick:** exportar a auditoria e validade máxima para
+a senha provisória.

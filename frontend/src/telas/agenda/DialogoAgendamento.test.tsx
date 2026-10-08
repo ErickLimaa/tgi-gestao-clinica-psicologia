@@ -352,8 +352,9 @@ describe("formulário de agendamento", () => {
     expect(botaoDeHorario("16:00").getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("o psicólogo não troca o psicólogo do agendamento", async () => {
-    abrir({ tipo: "editar", agendamento: ATUAL }, PSICOLOGA);
+  it("o psicólogo sem acesso administrativo não troca o psicólogo do agendamento", async () => {
+    // Estado anterior à migração 003; a tela continua lendo a flag.
+    abrir({ tipo: "editar", agendamento: ATUAL }, { ...PSICOLOGA, acesso_administrativo: false });
     const psicologo = campo("Psicólogo");
     expect(psicologo.value).toBe(PSICOLOGA.nome);
     expect(psicologo.disabled).toBe(true);

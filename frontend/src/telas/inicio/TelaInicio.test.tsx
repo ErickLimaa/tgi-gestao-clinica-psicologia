@@ -129,3 +129,50 @@ describe("tela inicial com o resumo do dia (DF4-5, item 4)", () => {
     expect(await screen.findByText("Nenhum atendimento sem sessão.")).toBeTruthy();
   });
 });
+
+describe("aviso da grade de horários (F6)", () => {
+  it("o psicólogo sem grade vê o aviso com o link para as configurações", async () => {
+    simularApiLogado(PSICOLOGA, {
+      "GET /api/agendamentos": respostaJson(200, []),
+      [`GET /api/usuarios/${PSICOLOGA.id}/horarios`]: respostaJson(200, []),
+    });
+    renderizarAppComEndereco("/");
+
+    expect(await screen.findByText("Cadastre seus horários de atendimento para usar a agenda.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Cadastrar horários" }));
+    await waitFor(() => expect(screen.getByTestId("endereco").textContent).toBe("/configuracoes"));
+  });
+
+  it("com grade cadastrada, o aviso não aparece", async () => {
+    simularApiLogado(PSICOLOGA, {
+      "GET /api/agendamentos": respostaJson(200, []),
+      [`GET /api/usuarios/${PSICOLOGA.id}/horarios`]: respostaJson(200, [
+        {
+          id: "h1",
+          psicologo_id: PSICOLOGA.id,
+          dia_semana: 1,
+          hora_inicio: "08:00:00",
+          hora_fim: "12:00:00",
+          criado_em: "2026-10-01T12:00:00-03:00",
+          atualizado_em: "2026-10-01T12:00:00-03:00",
+        },
+      ]),
+    });
+    renderizarAppComEndereco("/");
+
+    await screen.findByText("Nenhum atendimento hoje.");
+    expect(screen.queryByText("Cadastre seus horários de atendimento para usar a agenda.")).toBeNull();
+  });
+
+  it("a secretária não consulta a grade nem vê o aviso", async () => {
+    const api = simularApiLogado(SECRETARIA, {
+      "GET /api/agendamentos": respostaJson(200, []),
+      "GET /api/usuarios/psicologos": respostaJson(200, []),
+      "GET /api/cobrancas": respostaJson(200, []),
+    });
+    renderizarAppComEndereco("/");
+
+    await screen.findByText("Nenhum atendimento hoje.");
+    expect(chamadas(api).some((c) => c.includes("/horarios"))).toBe(false);
+  });
+});

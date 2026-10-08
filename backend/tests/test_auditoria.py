@@ -116,18 +116,19 @@ def local(texto: str) -> datetime:
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("quem", ["admin", "carla"])
-def test_quem_tem_acesso_administrativo_consulta(cliente, conexao, c, quem):
+def test_o_perfil_administrador_consulta(cliente, conexao, c):
     semear(conexao, c, quantidade=3)
-    pagina = consultar_ok(cliente, getattr(c, quem))
+    pagina = consultar_ok(cliente, c.admin)
     assert len(pagina["itens"]) == 3
 
 
-@pytest.mark.parametrize("quem", ["secretaria", "ana"])
-def test_sem_acesso_administrativo_da_403(cliente, conexao, c, quem):
+# Desde a F6, a auditoria é só do perfil administrador: o psicólogo, que tem
+# acesso administrativo (Ana e Carla), também recebe 403.
+@pytest.mark.parametrize("quem", ["secretaria", "ana", "carla"])
+def test_quem_nao_e_do_perfil_administrador_da_403(cliente, conexao, c, quem):
     resposta = consultar(cliente, getattr(c, quem))
     assert resposta.status_code == 403
-    assert resposta.json() == {"detalhe": "Esta operação exige acesso administrativo."}
+    assert resposta.json() == {"detalhe": "Esta operação é só do perfil administrador."}
 
 
 def test_sem_login_da_401(cliente, conexao, c):
@@ -391,9 +392,8 @@ def test_login_falho_pela_api_aparece_sem_usuario(cliente, conexao, c):
 def test_linhas_clinicas_aparecem_para_quem_consulta(cliente, conexao, c, entidade):
     linha = gravar_log(conexao, c.ana, acao="visualizar", entidade=entidade,
                        entidade_id=str(c.paciente["id"]))
-    for quem in (c.admin, c.carla):
-        pagina = consultar_ok(cliente, quem, entidade=entidade)
-        assert ids(pagina) == [linha["id"]]
+    pagina = consultar_ok(cliente, c.admin, entidade=entidade)
+    assert ids(pagina) == [linha["id"]]
 
 
 def test_nenhuma_resposta_traz_nome_de_paciente(cliente, conexao, c):
@@ -411,19 +411,19 @@ def test_nenhuma_resposta_traz_nome_de_paciente(cliente, conexao, c):
 
 def test_consulta_grava_visualizar_log_auditoria(cliente, conexao, c):
     semear(conexao, c, quantidade=3)
-    pagina = consultar_ok(cliente, c.carla)
+    pagina = consultar_ok(cliente, c.admin)
 
     gravada = log_no_banco(conexao)[0]
     assert gravada["acao"] == "visualizar"
     assert gravada["entidade"] == "log_auditoria"
     assert gravada["entidade_id"] is None
-    assert gravada["usuario_id"] == str(c.carla["id"])
+    assert gravada["usuario_id"] == str(c.admin["id"])
 
     # Não aparece na própria resposta, e aparece na seguinte
     assert gravada["id"] not in ids(pagina)
     seguinte = consultar_ok(cliente, c.admin)
     assert seguinte["itens"][0]["id"] == gravada["id"]
-    assert seguinte["itens"][0]["usuario"]["id"] == str(c.carla["id"])
+    assert seguinte["itens"][0]["usuario"]["id"] == str(c.admin["id"])
 
 
 def test_cada_pagina_consultada_grava_uma_linha(cliente, conexao, c):

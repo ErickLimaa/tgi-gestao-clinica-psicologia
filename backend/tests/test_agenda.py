@@ -741,9 +741,10 @@ def test_transicao_de_agendamento_inexistente_da_404(cliente, c):
 # 6. Permissões (V2, D-E6-5 e D-E6-7)
 # --------------------------------------------------------------------------
 
-# Quem gerencia qualquer agenda: secretária, administrador e psicóloga com
-# acesso administrativo (Carla), sempre agindo na agenda da Ana.
-GESTORES = ["secretaria", "admin", "carla"]
+# Quem gerencia qualquer agenda: secretária, administrador e psicólogos, que
+# desde a migração 003 têm todos acesso administrativo (Bruno e Carla), sempre
+# agindo na agenda da Ana.
+GESTORES = ["secretaria", "admin", "bruno", "carla"]
 
 
 @pytest.mark.parametrize("gestor", GESTORES)
@@ -820,35 +821,10 @@ def test_psicologo_cria_e_confirma_na_propria_agenda(cliente, c):
     assert resposta.status_code == 200
 
 
-def test_psicologo_nao_mexe_na_agenda_de_outro(cliente, c):
-    criado = agendar_ok(cliente, c, local(SEGUNDA, "09:00"))
-    identificador = criado["id"]
-
-    tentativas = [
-        agendar(cliente, c, local(SEGUNDA, "10:00"), quem=c.bruno),
-        cliente.patch(f"/api/agendamentos/{identificador}",
-                      json={"modalidade": "online", "atualizado_em": criado["atualizado_em"]},
-                      headers=token_de(c.bruno)),
-        acao(cliente, identificador, "confirmar", c.bruno),
-        acao(cliente, identificador, "cancelar", c.bruno, origem="profissional"),
-        acao(cliente, identificador, "cancelar", c.bruno, origem="paciente", cobrar=False),
-    ]
-
-    assert [t.status_code for t in tentativas] == [403] * 5
-    assert tentativas[0].json()["detalhe"] == "Você só pode mexer na sua própria agenda."
-
-
-def test_psicologo_sem_acesso_administrativo_nao_troca_o_psicologo(cliente, c):
-    criado = agendar_ok(cliente, c, local(SEGUNDA, "09:00"))
-
-    resposta = cliente.patch(
-        f"/api/agendamentos/{criado['id']}",
-        json={"psicologo_id": str(c.bruno["id"]), "atualizado_em": criado["atualizado_em"]},
-        headers=token_de(c.ana),
-    )
-
-    assert resposta.status_code == 403
-    assert "pode trocar o psicólogo" in resposta.json()["detalhe"]
+# Os testes "psicólogo não mexe na agenda de outro" e "psicólogo sem acesso
+# administrativo não troca o psicólogo" saíram na F6: todo psicólogo tem acesso
+# administrativo (migração 003) e entrou em GESTORES. A decisão clínica no
+# atendimento de outro continua recusada (test_gestor_nao_toma_decisao_clinica...).
 
 
 def test_qualquer_autenticado_le(cliente, c):

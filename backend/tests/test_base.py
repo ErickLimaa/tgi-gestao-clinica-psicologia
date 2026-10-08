@@ -250,6 +250,33 @@ def test_script_do_banco_esta_no_repositorio():
     assert "CREATE EXTENSION IF NOT EXISTS btree_gist;" in conteudo
 
 
+def test_migracao_002_esta_no_repositorio_sem_criar_tabela():
+    """A 002 (DF6-3) só acrescenta a coluna senha_provisoria, numa transação."""
+    arquivo = RAIZ / "sql" / "002_senha_provisoria.sql"
+    assert arquivo.is_file(), "O script 002_senha_provisoria.sql precisa estar em backend/sql/."
+
+    conteudo = arquivo.read_text(encoding="utf-8")
+
+    assert "BEGIN;" in conteudo
+    assert conteudo.rstrip().endswith("COMMIT;")
+    assert "ADD COLUMN senha_provisoria boolean NOT NULL DEFAULT false" in conteudo
+    assert "CREATE TABLE" not in conteudo
+
+
+def test_migracao_003_esta_no_repositorio_sem_criar_tabela():
+    """A 003 (F6) dá acesso administrativo aos psicólogos e cria a restrição."""
+    arquivo = RAIZ / "sql" / "003_psicologo_administrativo.sql"
+    assert arquivo.is_file(), "O script 003_psicologo_administrativo.sql precisa estar em backend/sql/."
+
+    conteudo = arquivo.read_text(encoding="utf-8")
+
+    assert "BEGIN;" in conteudo
+    assert conteudo.rstrip().endswith("COMMIT;")
+    assert "CHECK (perfil <> 'psicologo' OR acesso_administrativo)" in conteudo
+    assert "atualizado_em = now()" in conteudo
+    assert "CREATE TABLE" not in conteudo
+
+
 # --------------------------------------------------------------------------
 # Configuração dos testes, independente do .env (regra do CLAUDE.md)
 # --------------------------------------------------------------------------

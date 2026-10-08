@@ -13,6 +13,10 @@ import DescriptionIcon from "@mui/icons-material/Description";
 import PaidIcon from "@mui/icons-material/Paid";
 import HomeIcon from "@mui/icons-material/Home";
 import PeopleIcon from "@mui/icons-material/People";
+import AccountCircleIcon from "@mui/icons-material/AccountCircle";
+import HistoryIcon from "@mui/icons-material/History";
+import ManageAccountsIcon from "@mui/icons-material/ManageAccounts";
+import SettingsIcon from "@mui/icons-material/Settings";
 
 import type { Usuario } from "../api/tipos";
 import { temPermissao } from "../auth/permissoes";
@@ -40,14 +44,24 @@ const TelaFinanceiro = lazy(() =>
 );
 const TelaCobranca = lazy(() => import("../telas/financeiro/TelaCobranca").then((m) => ({ default: m.TelaCobranca })));
 const TelaSessao = lazy(() => import("../telas/prontuarios/TelaSessao").then((m) => ({ default: m.TelaSessao })));
+const TelaMinhaConta = lazy(() => import("../telas/conta/TelaMinhaConta").then((m) => ({ default: m.TelaMinhaConta })));
+const TelaConfiguracoes = lazy(() =>
+  import("../telas/configuracoes/TelaConfiguracoes").then((m) => ({ default: m.TelaConfiguracoes })),
+);
+const TelaUsuarios = lazy(() => import("../telas/usuarios/TelaUsuarios").then((m) => ({ default: m.TelaUsuarios })));
+const TelaAuditoria = lazy(() => import("../telas/auditoria/TelaAuditoria").then((m) => ({ default: m.TelaAuditoria })));
 
 export interface Tela extends Permissao {
   caminho: string;
   rotulo: string;
   icone: SvgIconComponent;
   elemento: ReactNode;
-  /** false: rota interna de uma tela, protegida, mas fora do menu (DF2-6). */
-  menu?: boolean;
+  /**
+   * Onde a tela aparece. Sem o campo, no menu da esquerda. "usuario": no menu do
+   * nome, no topo (F6). false: rota interna de uma tela, protegida, mas fora dos
+   * menus (DF2-6).
+   */
+  menu?: false | "usuario";
 }
 
 export const TELAS: Tela[] = [
@@ -119,9 +133,49 @@ export const TELAS: Tela[] = [
     perfis: ["secretaria", "psicologo"],
     menu: false,
   },
+  // Menu do nome, no topo (DF6-1): Minha conta para todos; Configurações para o
+  // psicólogo e para quem tem acesso administrativo (qualquer psicólogo, V6);
+  // Usuários com acesso administrativo; Auditoria só do perfil administrador.
+  {
+    caminho: "/minha-conta",
+    rotulo: "Minha conta",
+    icone: AccountCircleIcon,
+    elemento: <TelaMinhaConta />,
+    menu: "usuario",
+  },
+  {
+    caminho: "/configuracoes",
+    rotulo: "Configurações",
+    icone: SettingsIcon,
+    elemento: <TelaConfiguracoes />,
+    perfis: ["psicologo"],
+    ouAdministrativo: true,
+    menu: "usuario",
+  },
+  {
+    caminho: "/usuarios",
+    rotulo: "Usuários",
+    icone: ManageAccountsIcon,
+    elemento: <TelaUsuarios />,
+    administrativo: true,
+    menu: "usuario",
+  },
+  {
+    caminho: "/auditoria",
+    rotulo: "Auditoria",
+    icone: HistoryIcon,
+    elemento: <TelaAuditoria />,
+    perfis: ["administrador"],
+    menu: "usuario",
+  },
 ];
 
-/** As telas que o usuário vê no menu. */
+/** As telas que o usuário vê no menu da esquerda. */
 export function itensDoMenu(usuario: Usuario, telas: Tela[] = TELAS): Tela[] {
-  return telas.filter((tela) => tela.menu !== false && temPermissao(usuario, tela));
+  return telas.filter((tela) => tela.menu === undefined && temPermissao(usuario, tela));
+}
+
+/** As telas do menu do nome, no topo, que o usuário pode abrir. */
+export function itensDoMenuUsuario(usuario: Usuario, telas: Tela[] = TELAS): Tela[] {
+  return telas.filter((tela) => tela.menu === "usuario" && temPermissao(usuario, tela));
 }

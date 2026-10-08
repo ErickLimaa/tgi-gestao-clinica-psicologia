@@ -3,6 +3,9 @@
 
 import { Box, Typography } from "@mui/material";
 
+/** Nova senha e confirmação diferentes: conferido na tela, antes de enviar. */
+export const MENSAGEM_SENHAS_DIFERENTES = "As senhas não são iguais.";
+
 const REGRAS = [
   "pelo menos 10 caracteres",
   "uma letra maiúscula",

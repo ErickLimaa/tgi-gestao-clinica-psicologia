@@ -79,8 +79,12 @@ class ServicoAutenticacao(ServicoBase):
             self._recusar(usuario_id=usuario_id)
 
         if precisa_refazer:
+            # O rehash não muda a senha: a senha provisória continua provisória.
             atualizado = self.repositorio.alterar_senha(
-                usuario_id, registro["atualizado_em"], senha.gerar_hash(senha_informada)
+                usuario_id,
+                registro["atualizado_em"],
+                senha.gerar_hash(senha_informada),
+                senha_provisoria=registro["senha_provisoria"],
             )
             if atualizado is not None:
                 registro = atualizado
@@ -92,7 +96,7 @@ class ServicoAutenticacao(ServicoBase):
     def renovar(self, token: str) -> dict:
         """Novo token para quem continua usando o sistema (DF4-6).
 
-        O usuário já foi conferido pelo usuario_atual (token válido, sem
+        O usuário já foi conferido pela dependência do router (token válido, sem
         finalidade, usuário ativo). Aqui se confere o limite absoluto da sessão,
         e o token novo carrega a hora do login original. Sem auditoria.
         """
@@ -145,8 +149,12 @@ class ServicoAutenticacao(ServicoBase):
         ):
             raise RegraViolada(MENSAGEM_REDEFINICAO_INVALIDA)
 
+        # A pessoa escolheu a própria senha: deixa de ser provisória (DF6-3).
         alterado = self.repositorio.alterar_senha(
-            usuario_id, registro["atualizado_em"], senha.gerar_hash(senha_nova)
+            usuario_id,
+            registro["atualizado_em"],
+            senha.gerar_hash(senha_nova),
+            senha_provisoria=False,
         )
         if alterado is None:
             raise Conflito(MENSAGEM_EDICAO_SIMULTANEA)

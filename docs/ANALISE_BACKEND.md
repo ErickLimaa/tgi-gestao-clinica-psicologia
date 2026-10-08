@@ -7,6 +7,7 @@ Sistema de Gestão para Clínicas de Psicologia (TGI) · Etapa 0: análise, sem 
 | v1 | Análise do SQL e do DER, regras do backend e proposta de estrutura |
 | v2 | Seção 7.2 reescrita com as decisões R1–R11, os conflitos com o SQL/DER (7.3), as propostas de alteração do SQL (7.4) e as perguntas em aberto (7.5). **O SQL e o DER não foram alterados.** |
 | v3 | Os requisitos de implementação e as respostas a P1, P3, P5, P9 e P10 estão em `claude/PLANO_BACKEND.md`, que passa a ser a referência para a implementação. |
+| v4 | Etapa F6: a migração `002_senha_provisoria.sql`, aprovada pelo Erick, acrescenta a coluna `usuario.senha_provisoria` (DF6-3). A `003_psicologo_administrativo.sql`, também aprovada, dá acesso administrativo aos psicólogos e cria a `ck_usuario_psicologo_administrativo`. O `001` não muda, e as contagens de tabelas, FKs, triggers e índices continuam as mesmas. O DER e o resumo do banco ficam fora do repositório, com o Erick. |
 
 Fontes usadas: `001_criacao_banco.sql` (referência principal), `der_completo.png` e `RESUMO_BANCO.txt`.
 O artigo `TGI_SistemadeGestãofinal.pdf` foi lido apenas para confirmar a stack. Ele ainda descreve a IA fazendo resumos de sessão; essa parte foi ignorada, conforme a decisão 2.
@@ -31,7 +32,7 @@ Observação menor: o `RESUMO_BANCO.txt` cita `der_completo.svg`, `.dot` e `.mer
 
 | # | Tabela | Módulo | Observações para o backend |
 |---|---|---|---|
-| 1 | `usuario` | Cadastro | Perfis `psicologo`, `secretaria` e `administrador`. Nunca é excluído, só desativado. |
+| 1 | `usuario` | Cadastro | Perfis `psicologo`, `secretaria` e `administrador`. Nunca é excluído, só desativado. Desde a migração 002, tem `senha_provisoria` (ver 5.2). |
 | 2 | `paciente` | Pacientes | Exclusão lógica com `ativo` e `inativado_em`. |
 | 3 | `configuracao_atendimento` | Cadastro | Uma linha por psicólogo. |
 | 4 | `horario_atendimento` | Cadastro | Blocos semanais; `dia_semana` vai de 1 a 7. |
@@ -125,6 +126,10 @@ Cada regra indica de onde vem: **[DB]** o banco já garante e o backend repete a
 - **[BE]** Só quem tem `acesso_administrativo = true` pode gerenciar usuários.
 - **[BE]** Usuário nunca é excluído; a operação disponível é desativar (`ativo = false`).
 - **[BE]** Usuário inativo não consegue fazer login.
+- **[DB, migração 002]** `senha_provisoria boolean NOT NULL DEFAULT false`. Os usuários anteriores à migração ficam com `false`.
+- **[DB, migração 003]** `ck_usuario_psicologo_administrativo`: `perfil <> 'psicologo' OR acesso_administrativo`. Os psicólogos anteriores ganham o acesso na própria migração. O backend grava `true` ao criar ou mudar alguém para psicólogo.
+- **[BE, F6]** Só o perfil administrador cria, edita, desativa, reativa ou redefine a senha de usuários desse perfil, e só ele dá esse perfil a alguém (403 para os demais). A consulta do log de auditoria é só do perfil administrador.
+- **[BE, DF6-3]** A senha definida pelo administrador, na criação ou na redefinição, é provisória (`true`). A troca da própria senha e a redefinição pelo link do e-mail a tornam `false`; o primeiro administrador, criado pelo terminal, nasce com `false`. Enquanto for `true`, toda rota autenticada responde 403 (`codigo = "senha_provisoria"`), exceto ler os próprios dados, trocar a própria senha e renovar o token. A senha nova precisa ser diferente da provisória; nessa troca, a senha atual não é pedida (o login recém-feito já a comprovou). O administrador não redefine a própria senha pelo caminho administrativo (409).
 - **[BE]** As colunas `agendamento.psicologo_id`, `configuracao_atendimento.psicologo_id`, `horario_atendimento.psicologo_id` e `prontuario.psicologo_responsavel_id` só aceitam usuários com `perfil = 'psicologo'`. O banco não verifica isso, porque a FK aponta para `usuario`.
 - **[BE]** A secretária não acessa prontuário, sessão, adendo nem encerramento (comentário da tabela `prontuario`).
 
@@ -193,7 +198,9 @@ A proposta usa só Python e FastAPI (o Pydantic já vem com o FastAPI), com Post
 ```
 backend/
 ├── sql/
-│   └── 001_criacao_banco.sql      # fonte da verdade (sem ferramenta de migração)
+│   ├── 001_criacao_banco.sql      # fonte da verdade (sem ferramenta de migração)
+│   ├── 002_senha_provisoria.sql   # migração da F6: coluna usuario.senha_provisoria
+│   └── 003_psicologo_administrativo.sql # migração da F6: psicólogo sempre administrativo
 ├── app/
 │   ├── main.py                    # cria o app, registra routers e tratador de erros
 │   ├── config.py                  # lê variáveis de ambiente (banco, chaves, Google, IA)

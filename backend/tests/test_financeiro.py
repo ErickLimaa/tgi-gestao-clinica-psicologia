@@ -914,6 +914,41 @@ def test_psicologo_ve_so_as_proprias_mesmo_pedindo_outro(cliente, c, carteira):
     assert nomes(carteira, pedindo_outro) == esperado
 
 
+def test_acesso_administrativo_nao_amplia_o_financeiro_do_psicologo(cliente, conexao, c):
+    """D-E8-2 depois da F6: todo psicólogo tem acesso administrativo (migração 003),
+    e isso não dá acesso às cobranças dos atendimentos de outro psicólogo."""
+    assert c.bruno["acesso_administrativo"] is True
+    da_ana = cobranca_de(cliente, conexao, c)
+    do_bruno = cobranca_de(cliente, conexao, c, psicologo=c.bruno)
+    cabecalho = token_de(c.bruno)
+
+    lista = listar(cliente, c.bruno)
+    pedindo_a_ana = listar(cliente, c.bruno, psicologo_id=str(c.ana["id"]))
+    tentativas = {
+        "detalhe": cliente.get(f"/api/cobrancas/{da_ana['id']}", headers=cabecalho),
+        "pagar": cliente.post(
+            f"/api/cobrancas/{da_ana['id']}/pagamentos",
+            json={"valor": "10.00", "data_pagamento": hoje().isoformat(), "forma_pagamento": "pix"},
+            headers=cabecalho,
+        ),
+        "alterar valor": cliente.patch(
+            f"/api/cobrancas/{da_ana['id']}",
+            json={"valor": "50.00", "atualizado_em": da_ana["atualizado_em"]},
+            headers=cabecalho,
+        ),
+        "cancelar": cancelar(cliente, c.bruno, da_ana["id"]),
+    }
+
+    assert [item["id"] for item in lista] == [do_bruno["id"]]
+    assert [item["id"] for item in pedindo_a_ana] == [do_bruno["id"]]
+    assert {nome: r.status_code for nome, r in tentativas.items()} == {
+        nome: 403 for nome in tentativas
+    }
+    # Nada mudou na cobrança da Ana.
+    assert detalhe(cliente, c.ana, da_ana["id"])["pagamentos"] == []
+    assert detalhe(cliente, c.ana, da_ana["id"])["valor"] == "100.00"
+
+
 def test_totais_batem_com_a_soma_dos_pagamentos(cliente, conexao, c, carteira):
     somas = {
         str(linha["cobranca_id"]): linha["total"]

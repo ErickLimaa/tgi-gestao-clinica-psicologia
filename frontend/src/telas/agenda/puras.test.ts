@@ -20,7 +20,14 @@ import { ROTULO_SITUACAO, situacaoDe } from "./status";
 
 const AGORA = "2026-10-06T12:00:00";
 const PSICOLOGO_ADMINISTRATIVO = { ...PSICOLOGA, acesso_administrativo: true };
-const OUTRO_PSICOLOGO = { ...PSICOLOGA, id: PSICOLOGO_BRUNO.id, nome: PSICOLOGO_BRUNO.nome };
+// Desde a migração 003 todo psicólogo tem acesso administrativo, mas a regra da
+// tela continua lendo a flag: estes casos conferem essa leitura.
+const OUTRO_PSICOLOGO = {
+  ...PSICOLOGA,
+  id: PSICOLOGO_BRUNO.id,
+  nome: PSICOLOGO_BRUNO.nome,
+  acesso_administrativo: false,
+};
 const DA_SECRETARIA: Botao[] = ["editar", "confirmar", "cancelar_profissional"];
 const TODOS: Botao[] = ["editar", "confirmar", "realizado", "falta", "cancelar_paciente", "cancelar_profissional"];
 

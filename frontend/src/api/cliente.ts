@@ -57,10 +57,26 @@ export interface OpcoesRequisicao {
 }
 
 let aoExpirarSessao: (() => void) | null = null;
+let aoExigirTrocaDeSenha: (() => void) | null = null;
 
 /** O ContextoAuth registra aqui o que fazer quando a sessão expira. */
 export function definirAoExpirarSessao(acao: (() => void) | null): void {
   aoExpirarSessao = acao;
+}
+
+/**
+ * Código do 403 de senha provisória (DF6-3). A tela o reconhece pelo campo
+ * "codigo", e não pelo texto da mensagem.
+ */
+export const CODIGO_SENHA_PROVISORIA = "senha_provisoria";
+
+/** O ContextoAuth registra aqui o que fazer quando o backend exige a troca da senha. */
+export function definirAoExigirTrocaDeSenha(acao: (() => void) | null): void {
+  aoExigirTrocaDeSenha = acao;
+}
+
+export function ehSenhaProvisoria(erro: unknown): boolean {
+  return erro instanceof ErroApi && erro.status === 403 && erro.extras.codigo === CODIGO_SENHA_PROVISORIA;
 }
 
 export function enderecoDaApi(caminho: string): string {
@@ -117,7 +133,13 @@ export async function requisicao<T>(
     throw new ErroApi(401, MENSAGEM_SESSAO_EXPIRADA);
   }
 
-  throw await lerErro(resposta);
+  const erro = await lerErro(resposta);
+  if (ehSenhaProvisoria(erro)) {
+    // O administrador redefiniu a senha durante a sessão: o sistema passa a
+    // mostrar só a tela "Crie sua senha" (DF6-3).
+    aoExigirTrocaDeSenha?.();
+  }
+  throw erro;
 }
 
 async function lerSucesso<T>(resposta: Response): Promise<T> {

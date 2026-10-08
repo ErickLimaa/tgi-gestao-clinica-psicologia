@@ -88,8 +88,15 @@ def criar_usuario(
     crp=None,
     ativo=True,
     senha_hash=None,
+    senha_provisoria=False,
 ):
-    """Grava um usuário direto no banco e faz commit, para a API enxergar."""
+    """Grava um usuário direto no banco e faz commit, para a API enxergar.
+
+    Psicólogo sempre com acesso administrativo, como exige a restrição da
+    migração 003.
+    """
+    if perfil == "psicologo":
+        acesso_administrativo = True
     repositorio = RepositorioUsuario(conexao)
     usuario = repositorio.inserir(
         nome=f"Usuário {email}",
@@ -98,6 +105,7 @@ def criar_usuario(
         perfil=perfil,
         acesso_administrativo=acesso_administrativo,
         crp=crp,
+        senha_provisoria=senha_provisoria,
     )
     if not ativo:
         usuario = repositorio.alterar_ativo(str(usuario["id"]), usuario["atualizado_em"], False)
@@ -637,10 +645,8 @@ def test_nao_desativa_a_si_mesmo(cliente, conexao):
 
 
 def test_nao_remove_o_proprio_acesso_administrativo(cliente, conexao):
-    ana = criar_usuario(
-        conexao, email="ana@clinica.com", perfil="psicologo", crp="06/1",
-        acesso_administrativo=True,
-    )
+    # Secretária com acesso administrativo: para o psicólogo, o acesso é fixo (F6).
+    ana = criar_usuario(conexao, email="ana@clinica.com", acesso_administrativo=True)
     token = token_de(ana)
     eu = cliente.get("/api/usuarios/eu", headers=token).json()
 

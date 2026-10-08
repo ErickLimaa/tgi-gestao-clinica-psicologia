@@ -1,7 +1,7 @@
 """Regras da consulta do log de auditoria (Etapa 9).
 
-- Só quem tem acesso administrativo consulta. Inclui o administrador e o
-  psicólogo com a flag. A gravação do log é feita por todos os serviços, pelo
+- Só o perfil administrador consulta (F6). O psicólogo, mesmo com acesso
+  administrativo, recebe 403. A gravação do log é feita por todos os serviços, pelo
   ServicoBase.registrar_auditoria, e não por aqui.
 - Quem consulta vê todas as linhas, inclusive as de prontuário e sessão. As
   linhas dizem só quem, o quê, qual registro e quando, nunca o conteúdo
@@ -51,7 +51,8 @@ class ServicoAuditoria(ServicoBase):
         ate: datetime | None = None,
     ) -> dict:
         """Período semiaberto: ocorrido_em >= de e ocorrido_em < ate (como na D-E6-8)."""
-        self.exigir_acesso_administrativo()
+        # Só o perfil administrador (F6): o acesso administrativo não basta.
+        self.exigir_perfil("administrador")
 
         de, ate = no_fuso_da_clinica(de), no_fuso_da_clinica(ate)
         if de is not None and ate is not None and ate < de:

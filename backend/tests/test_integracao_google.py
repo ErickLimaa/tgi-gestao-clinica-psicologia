@@ -27,7 +27,6 @@ from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.integracoes.google import TEMPO_LIMITE_SEGUNDOS, obter_cliente_http
 from app.seguranca import cripto
 from app.seguranca.token import (
-    MENSAGEM_STATE_INVALIDO,
     MENSAGEM_TOKEN_INVALIDO,
     criar_state,
     criar_token,
@@ -186,20 +185,37 @@ def google(cliente, google_ligado):
     return falso
 
 
+DESTINO_DO_RETORNO = "http://localhost:5173/configuracoes"
+
+
+def chamar_callback(cliente, parametros: dict):
+    """Chama o callback como o navegador vindo do Google, sem seguir o redirecionamento."""
+    return cliente.get(
+        "/api/integracoes/google/callback", params=parametros, follow_redirects=False
+    )
+
+
+def retorno(resposta) -> dict:
+    """Confere o redirecionamento para a tela de configurações e lê o fragmento (F6)."""
+    assert resposta.status_code == 303, resposta.text
+    destino = urlsplit(resposta.headers["location"])
+    assert f"{destino.scheme}://{destino.netloc}{destino.path}" == DESTINO_DO_RETORNO
+    assert destino.query == ""
+    return {chave: valores[0] for chave, valores in parse_qs(destino.fragment).items()}
+
+
 def conectar(cliente, psicologo, codigo="codigo-bom"):
     """Faz o fluxo completo: pede a URL, tira o state dela e chama o callback."""
     autorizar = cliente.get("/api/integracoes/google/autorizar", headers=token_de(psicologo))
     assert autorizar.status_code == 200, autorizar.text
     state = parse_qs(urlsplit(autorizar.json()["url"]).query)["state"][0]
-    return cliente.get(
-        "/api/integracoes/google/callback", params={"code": codigo, "state": state}
-    )
+    return chamar_callback(cliente, {"code": codigo, "state": state})
 
 
 def conectar_ok(cliente, psicologo) -> dict:
-    resposta = conectar(cliente, psicologo)
-    assert resposta.status_code == 200, resposta.text
-    return resposta.json()
+    resultado = retorno(conectar(cliente, psicologo))
+    assert resultado["google"] == "conectado", resultado
+    return resultado
 
 
 def integracao_de(conexao, usuario) -> dict | None:
@@ -369,10 +385,9 @@ def test_callback_recusa_state_invalido(cliente, conexao, google, c, tipo):
     if states[tipo] is not None:
         parametros["state"] = states[tipo]
 
-    resposta = cliente.get("/api/integracoes/google/callback", params=parametros)
+    resposta = chamar_callback(cliente, parametros)
 
-    assert resposta.status_code == 401
-    assert resposta.json()["detalhe"] == MENSAGEM_STATE_INVALIDO
+    assert retorno(resposta) == {"google": "erro", "motivo": "invalido"}
     assert google.requisicoes == []
     assert integracao_de(conexao, c.ana) is None
 
@@ -416,8 +431,7 @@ def test_url_de_autorizacao_pede_o_escopo_minimo_e_o_refresh_token(cliente, goog
 def test_conectar_cria_a_agenda_dedicada_e_grava_a_integracao(cliente, conexao, google, c):
     resposta = conectar(cliente, c.ana)
 
-    assert resposta.status_code == 200, resposta.text
-    assert resposta.json() == {"conectada": True, "enviados": 0, "falhas": 0}
+    assert retorno(resposta) == {"google": "conectado", "enviados": "0", "falhas": "0"}
     assert list(google.agendas.values()) == [
         {"summary": "Clínica - Atendimentos", "timeZone": "America/Sao_Paulo"}
     ]
@@ -454,7 +468,7 @@ def test_reconectar_com_a_agenda_apagada_cria_outra_e_reenvia(cliente, conexao, 
 
     agenda_nova = integracao_de(conexao, c.ana)["google_calendar_id"]
     assert agenda_nova != agenda_antiga
-    assert resposta == {"conectada": True, "enviados": 1, "falhas": 0}
+    assert resposta == {"google": "conectado", "enviados": "1", "falhas": "0"}
     linha = agendamento_no_banco(conexao, criado["id"])
     assert linha["google_event_id"] in google.eventos_da_agenda(agenda_nova)
     assert linha["google_event_id"] != criado.get("google_event_id")
@@ -469,7 +483,7 @@ def test_conectar_envia_so_os_futuros_em_aberto(cliente, conexao, google, c):
 
     resposta = conectar_ok(cliente, c.ana)
 
-    assert resposta == {"conectada": True, "enviados": 2, "falhas": 0}
+    assert resposta == {"google": "conectado", "enviados": "2", "falhas": "0"}
     agenda = integracao_de(conexao, c.ana)["google_calendar_id"]
     assert len(google.eventos_da_agenda(agenda)) == 2
     for enviado in (futuro, confirmado):
@@ -479,18 +493,52 @@ def test_conectar_envia_so_os_futuros_em_aberto(cliente, conexao, google, c):
 def test_codigo_recusado_pelo_google_nao_grava_nada(cliente, conexao, google, c):
     resposta = conectar(cliente, c.ana, codigo="codigo-ruim")
 
-    assert resposta.status_code == 503
+    assert retorno(resposta) == {"google": "erro", "motivo": "indisponivel"}
     assert integracao_de(conexao, c.ana) is None
 
 
-def test_callback_sem_codigo_e_recusado(cliente, conexao, google, c):
+def test_recusa_no_google_volta_para_a_tela_com_o_motivo(cliente, conexao, google, c):
+    """A pessoa cancelou no Google, que volta sem code e com error."""
     state = criar_state(str(c.ana["id"]))
 
-    resposta = cliente.get("/api/integracoes/google/callback",
-                           params={"state": state, "error": "access_denied"})
+    resposta = chamar_callback(cliente, {"state": state, "error": "access_denied"})
 
-    assert resposta.status_code == 422
+    assert retorno(resposta) == {"google": "erro", "motivo": "recusado"}
+    assert "access_denied" not in resposta.headers["location"]
     assert integracao_de(conexao, c.ana) is None
+    assert google.requisicoes == []
+
+
+def test_retorno_nunca_leva_code_state_nem_token(cliente, conexao, google, c):
+    autorizar = cliente.get("/api/integracoes/google/autorizar", headers=token_de(c.ana))
+    state = parse_qs(urlsplit(autorizar.json()["url"]).query)["state"][0]
+
+    sucesso = chamar_callback(cliente, {"code": "codigo-bom", "state": state})
+    falha = chamar_callback(cliente, {"code": "codigo-ruim", "state": state})
+
+    assert retorno(sucesso)["google"] == "conectado"
+    assert retorno(falha)["google"] == "erro"
+    for resposta in (sucesso, falha):
+        destino = resposta.headers["location"]
+        assert "codigo-" not in destino
+        assert state not in destino
+        assert "token" not in destino
+    # Nenhum dado do token do Google vai para o endereço.
+    for valor in integracao_de(conexao, c.ana).values():
+        if isinstance(valor, str) and len(valor) > 8:
+            assert valor not in sucesso.headers["location"]
+
+
+def test_retorno_usa_o_frontend_url_configurado(cliente, google, c, monkeypatch):
+    outro = dataclasses.replace(modulo_config.config, frontend_url="https://clinica.exemplo.com")
+    monkeypatch.setattr(modulo_config, "config", outro)
+
+    resposta = chamar_callback(cliente, {"code": "codigo-bom"})
+
+    assert resposta.status_code == 303
+    assert resposta.headers["location"] == (
+        "https://clinica.exemplo.com/configuracoes#google=erro&motivo=invalido"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -940,10 +988,9 @@ def test_quem_nao_e_psicologo_recebe_403(cliente, google, c, quem):
 def test_state_de_quem_nao_e_psicologo_e_recusado(cliente, conexao, google, c):
     state = criar_state(str(c.secretaria["id"]))
 
-    resposta = cliente.get("/api/integracoes/google/callback",
-                           params={"code": "codigo-bom", "state": state})
+    resposta = chamar_callback(cliente, {"code": "codigo-bom", "state": state})
 
-    assert resposta.status_code == 403
+    assert retorno(resposta) == {"google": "erro", "motivo": "sem_permissao"}
     assert google.requisicoes == []
 
 
@@ -998,11 +1045,12 @@ def test_sem_configuracao_as_rotas_da_integracao_respondem_503(cliente, c, googl
         cliente.get("/api/integracoes/google/autorizar", headers=cabecalho),
         cliente.post("/api/integracoes/google/sincronizar", headers=cabecalho),
         cliente.post("/api/integracoes/google/desconectar", headers=cabecalho),
-        cliente.get("/api/integracoes/google/callback",
-                    params={"code": "x", "state": criar_state(str(c.ana["id"]))}),
     ]
+    callback = chamar_callback(cliente, {"code": "x", "state": criar_state(str(c.ana["id"]))})
 
-    assert [r.status_code for r in respostas] == [503] * 5
+    assert [r.status_code for r in respostas] == [503] * 4
+    # O callback leva o navegador de volta à tela, com o motivo (F6).
+    assert retorno(callback) == {"google": "erro", "motivo": "nao_configurado"}
     assert respostas[0].json()["detalhe"] == (
         "A integração com o Google não está configurada neste servidor."
     )

@@ -625,6 +625,33 @@ def test_reabre_mantem_o_historico_e_encerra_de_novo(cliente, conexao, c):
 # --------------------------------------------------------------------------
 
 
+def test_acesso_administrativo_nao_da_acesso_ao_prontuario_de_outro(cliente, conexao, c):
+    """D-E7-2 depois da F6: todo psicólogo tem acesso administrativo (migração 003),
+    e isso não abre o prontuário de que ele não é o responsável."""
+    assert c.bruno["acesso_administrativo"] is True
+    finalizada = sessao_finalizada(cliente, c, conexao, horas=2)
+    cabecalho = token_de(c.bruno)
+
+    prontuario = cliente.get(f"/api/pacientes/{c.paciente['id']}/prontuario", headers=cabecalho)
+    sessao = cliente.get(f"/api/sessoes/{finalizada['id']}", headers=cabecalho)
+    listagem = cliente.get("/api/prontuarios", headers=cabecalho)
+    da_responsavel = cliente.get(
+        f"/api/pacientes/{c.paciente['id']}/prontuario", headers=token_de(c.ana)
+    )
+
+    assert prontuario.status_code == 403
+    assert sessao.status_code == 403
+    assert listagem.status_code == 200
+    assert listagem.json() == []
+    assert da_responsavel.status_code == 200  # a responsável continua lendo
+    # As recusas não gravaram leitura (visualizar) em nome do Bruno.
+    assert contar(
+        conexao,
+        "SELECT count(*) AS total FROM log_auditoria WHERE usuario_id = %s AND acao = 'visualizar'",
+        (c.bruno["id"],),
+    ) == 0
+
+
 @pytest.mark.parametrize("quem", ["secretaria", "admin", "carla", "bruno"])
 def test_quem_nao_e_o_responsavel_recebe_403_em_todas_as_rotas(cliente, conexao, c, quem):
     """Carla é psicóloga com acesso administrativo: isso não dá acesso clínico."""

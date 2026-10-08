@@ -1,7 +1,8 @@
 """Preparação dos testes que usam banco de dados.
 
 Cada execução cria um schema temporário no banco configurado em DATABASE_URL,
-roda o 001_criacao_banco.sql dentro dele e apaga tudo no fim. Assim os testes
+roda os scripts do banco dentro dele, o 001_criacao_banco.sql e as migrações
+seguintes, em ordem, e apaga tudo no fim. Assim os testes
 rodam contra o banco de verdade, com os triggers e restrições reais, sem sujar
 o schema principal e sem precisar criar um banco novo.
 
@@ -87,6 +88,12 @@ smtplib.SMTP.connect = _bloquear_smtp
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARQUIVO_SQL = RAIZ / "sql" / "001_criacao_banco.sql"
+# Os scripts do banco, na ordem em que são aplicados.
+ARQUIVOS_SQL = (
+    ARQUIVO_SQL,
+    RAIZ / "sql" / "002_senha_provisoria.sql",
+    RAIZ / "sql" / "003_psicologo_administrativo.sql",
+)
 
 # Limpeza entre testes. O TRUNCATE recria os arquivos de cada tabela, índice e
 # sequência, o que no PostgreSQL para Windows custa cerca de 1,7 s para as 15
@@ -137,11 +144,11 @@ def url_banco() -> str:
 
 @pytest.fixture(scope="session")
 def schema_de_teste(url_banco: str):
-    """Cria o schema temporário, roda o script do banco e apaga no fim."""
+    """Cria o schema temporário, roda os scripts do banco e apaga no fim."""
     import psycopg
 
     nome = f"teste_{uuid.uuid4().hex[:8]}"
-    script = ARQUIVO_SQL.read_text(encoding="utf-8")
+    scripts = [arquivo.read_text(encoding="utf-8") for arquivo in ARQUIVOS_SQL]
 
     with psycopg.connect(url_banco, autocommit=True) as conexao:
         conexao.execute(f'CREATE SCHEMA "{nome}"')
@@ -150,7 +157,8 @@ def schema_de_teste(url_banco: str):
         with psycopg.connect(
             url_banco, autocommit=True, options=f"-c search_path={nome}"
         ) as conexao:
-            conexao.execute(script)
+            for script in scripts:
+                conexao.execute(script)
         yield nome
     finally:
         with psycopg.connect(url_banco, autocommit=True) as conexao:

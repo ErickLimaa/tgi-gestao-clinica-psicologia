@@ -18,7 +18,12 @@ from app.modulos.usuarios.schemas import (
     UsuarioResposta,
 )
 from app.modulos.usuarios.servico import ServicoUsuario
-from app.seguranca.acesso import ip_da_requisicao, usuario_administrativo, usuario_atual
+from app.seguranca.acesso import (
+    ip_da_requisicao,
+    usuario_administrativo,
+    usuario_atual,
+    usuario_com_senha_provisoria,
+)
 
 router = APIRouter(prefix="/api/usuarios", tags=["usuarios"])
 
@@ -36,7 +41,8 @@ def _servico(conexao, usuario: UsuarioLogado, request: Request) -> ServicoUsuari
 def obter_proprio(
     conexao: Conexao,
     request: Request,
-    usuario: UsuarioLogado = Depends(usuario_atual),
+    # Aceita a senha provisória (DF6-3): a tela de troca precisa dos dados.
+    usuario: UsuarioLogado = Depends(usuario_com_senha_provisoria),
 ):
     """Dados do usuário logado."""
     return _servico(conexao, usuario, request).obter_proprio()
@@ -47,7 +53,8 @@ def trocar_propria_senha(
     conexao: Conexao,
     dados: TrocaDeSenha,
     request: Request,
-    usuario: UsuarioLogado = Depends(usuario_atual),
+    # Aceita a senha provisória (DF6-3): é por aqui que a pessoa sai dela.
+    usuario: UsuarioLogado = Depends(usuario_com_senha_provisoria),
 ):
     """Troca a própria senha, informando a senha atual."""
     _servico(conexao, usuario, request).trocar_propria_senha(dados.senha_atual, dados.senha_nova)

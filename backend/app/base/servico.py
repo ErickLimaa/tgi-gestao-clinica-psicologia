@@ -26,6 +26,7 @@ class UsuarioLogado:
     perfil: str
     acesso_administrativo: bool = False
     crp: str | None = None
+    senha_provisoria: bool = False
 
     @property
     def e_psicologo(self) -> bool:
