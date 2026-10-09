@@ -89,6 +89,7 @@ SQL_TOTAIS_DO_PSICOLOGO = f"""
        AND NOT x.cancelada
        AND x.atendimento_inicio >= %s
        AND x.atendimento_inicio < %s
+       AND (%s::uuid IS NULL OR x.paciente_id = %s::uuid)
 """
 
 # Pendentes e parciais do psicólogo, de qualquer data
@@ -97,6 +98,7 @@ SQL_COM_SALDO_DO_PSICOLOGO = f"""
       FROM ({SQL_COBRANCA_COMPLETA}) x
      WHERE x.psicologo_id = %s
        AND x.situacao IN ('pendente', 'parcial')
+       AND (%s::uuid IS NULL OR x.paciente_id = %s::uuid)
      ORDER BY x.atendimento_inicio, x.id
 """
 
@@ -234,13 +236,21 @@ class RepositorioCobranca(RepositorioBase):
         return self._executar_retornando(SQL_CANCELAR_COBRANCA, (motivo, cobranca_id))
 
 
-    def totais_do_psicologo(self, psicologo_id: str, de: datetime, ate: datetime) -> Linha:
-        """Cobrado, recebido e em aberto das cobranças ativas, pela data do atendimento."""
-        return self._buscar_um(SQL_TOTAIS_DO_PSICOLOGO, (psicologo_id, de, ate))
+    def totais_do_psicologo(
+        self, psicologo_id: str, de: datetime, ate: datetime, paciente_id: str | None = None
+    ) -> Linha:
+        """Cobrado, recebido e em aberto das cobranças ativas, pela data do atendimento.
+        Com paciente_id, só as daquele paciente."""
+        return self._buscar_um(
+            SQL_TOTAIS_DO_PSICOLOGO, (psicologo_id, de, ate, paciente_id, paciente_id)
+        )
 
-    def com_saldo_do_psicologo(self, psicologo_id: str) -> list[Linha]:
-        """Cobranças pendentes e parciais do psicólogo, com nome do paciente e saldo."""
-        return self._buscar_varios(SQL_COM_SALDO_DO_PSICOLOGO, (psicologo_id,))
+    def com_saldo_do_psicologo(self, psicologo_id: str, paciente_id: str | None = None) -> list[Linha]:
+        """Cobranças pendentes e parciais do psicólogo, com nome do paciente e saldo.
+        Com paciente_id, só as daquele paciente."""
+        return self._buscar_varios(
+            SQL_COM_SALDO_DO_PSICOLOGO, (psicologo_id, paciente_id, paciente_id)
+        )
 
 
 class RepositorioPagamento(RepositorioBase):

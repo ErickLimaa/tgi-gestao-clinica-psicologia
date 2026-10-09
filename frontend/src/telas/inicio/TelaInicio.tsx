@@ -8,6 +8,8 @@
 //   garante). O administrador não acessa o financeiro e não vê o cartão.
 // - para o psicólogo sem grade de horários, o aviso com o link para as
 //   configurações (F6): sem grade, a agenda não oferece horário.
+// - para o psicólogo, o cartão "Pergunte ao assistente" (F7, DF7-2), que só
+//   chama a IA quando ele envia ou clica num atalho.
 
 import { useEffect, useState } from "react";
 import { Link as LinkDoRoteador, useNavigate } from "react-router";
@@ -42,6 +44,7 @@ import { doRelogio, somarMinutos } from "../../utilitarios/relogio";
 import type { EstadoFinanceiro } from "../financeiro/TelaFinanceiro";
 import { ChipSituacaoAgendamento } from "../agenda/ChipSituacaoAgendamento";
 import { NomePaciente } from "../pacientes/NomePaciente";
+import { CartaoAssistente } from "./CartaoAssistente";
 
 function comoErro(falha: unknown): string {
   return falha instanceof ErroApi ? falha.detalhe : MENSAGEM_GENERICA;
@@ -295,6 +298,7 @@ export function TelaInicio() {
       </Typography>
       <Stack spacing={3} sx={{ maxWidth: 1000 }}>
         {usuario.perfil === "psicologo" && <AvisoSemGrade psicologoId={usuario.id} />}
+        {usuario.perfil === "psicologo" && <CartaoAssistente />}
         <AtendimentosDeHoje usuario={usuario} />
         {(usuario.perfil === "secretaria" || usuario.perfil === "psicologo") && <CobrancasVencidas />}
         {usuario.perfil === "psicologo" && <RealizadosSemSessao />}

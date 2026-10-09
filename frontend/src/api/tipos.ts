@@ -398,3 +398,166 @@ export interface PaginaLog {
   itens: ItemLog[];
   proximo: number | null;
 }
+
+// --------------------------------------------------------------------------
+// Assistente de IA (Etapa 11 e F7)
+// --------------------------------------------------------------------------
+
+export type ResultadoIa =
+  | "pendente"
+  | "respondido"
+  | "aprovado"
+  | "aprovado_com_edicao"
+  | "descartado"
+  | "fora_escopo"
+  | "erro";
+
+export type FuncaoIa =
+  | "resumo_atendimentos"
+  | "resumo_financeiro"
+  | "cobrancas_pendentes"
+  | "horarios_livres"
+  | "faltas_no_periodo"
+  | "sugerir_agendamento"
+  | "sugerir_cancelamento";
+
+/** PerguntaCriar: o texto vai com os marcadores (@P1), e o mapa só com os ids. */
+export interface PerguntaIa {
+  texto: string;
+  mencoes: Record<string, string>;
+}
+
+export interface PeriodoIa {
+  de: string;
+  ate: string;
+}
+
+export interface CobrancaPendenteIa {
+  cobranca_id: string;
+  paciente_id: string;
+  paciente_nome: string;
+  paciente_nome_social: string | null;
+  atendimento_inicio: string;
+  valor: string;
+  total_pago: string;
+  saldo: string;
+  situacao: SituacaoCobranca;
+  data_vencimento: string | null;
+}
+
+/** Os "dados" de cada função, para a tela (nunca vão ao modelo os nomes). */
+/** O paciente do filtro, quando a função foi chamada com ele (0.22.0). Só para a tela. */
+export interface PacienteFiltradoIa {
+  id: string;
+  nome_completo: string;
+  nome_social: string | null;
+}
+
+export interface DadosResumoAtendimentos {
+  paciente?: PacienteFiltradoIa;
+  periodo: PeriodoIa;
+  por_status: Record<StatusAgendamento, number>;
+  total: number;
+}
+export interface DadosResumoFinanceiro {
+  paciente?: PacienteFiltradoIa;
+  periodo: PeriodoIa;
+  quantidade_cobrancas: number;
+  total_cobrado: string;
+  total_recebido: string;
+  total_em_aberto: string;
+}
+export interface DadosCobrancasPendentes {
+  paciente?: PacienteFiltradoIa;
+  quantidade: number;
+  total_em_aberto: string;
+  cobrancas: CobrancaPendenteIa[];
+}
+export interface DadosHorariosLivres {
+  periodo: PeriodoIa;
+  horarios?: { inicio: string; fim: string }[];
+  erro?: string;
+}
+export interface ContagemCobrancaIa {
+  com_cobranca: number;
+  sem_cobranca: number;
+}
+export interface DadosFaltas {
+  paciente?: PacienteFiltradoIa;
+  periodo: PeriodoIa;
+  faltas: ContagemCobrancaIa;
+  cancelamentos_pelo_paciente: ContagemCobrancaIa;
+}
+export interface DadosSugestaoIa {
+  situacao:
+    | "enviada_para_aprovacao"
+    | "paciente_nao_identificado"
+    | "paciente_nao_informado"
+    | "agendamento_nao_encontrado";
+}
+
+export interface PropostaAgendamentoIa {
+  tipo: "agendamento";
+  paciente_id: string;
+  paciente_nome: string;
+  paciente_nome_social: string | null;
+  inicio: string;
+  modalidade: Modalidade;
+}
+
+export interface PropostaCancelamentoIa {
+  tipo: "cancelamento";
+  agendamento_id: string;
+  paciente_id: string;
+  paciente_nome: string;
+  paciente_nome_social: string | null;
+  inicio: string;
+  fim: string;
+  modalidade: Modalidade;
+  status: StatusAgendamento;
+}
+
+export type SugestaoIa =
+  | { tipo: "agendamento"; proposta: PropostaAgendamentoIa; token: string; expira_em: string }
+  | { tipo: "cancelamento"; proposta: PropostaCancelamentoIa; token: string; expira_em: string };
+
+/** RespostaPergunta. `funcao` diz como mostrar os `dados` (F7). */
+export interface RespostaIa {
+  interacao_id: string;
+  resultado: ResultadoIa;
+  funcao: FuncaoIa | null;
+  /**
+   * Com menção, nas funções que não filtram por paciente: o resultado é de todos
+   * os atendimentos, e não do paciente citado. A tela mostra acima dos dados.
+   */
+  aviso: string | null;
+  texto: string;
+  dados: Record<string, unknown> | null;
+  sugestao: SugestaoIa | null;
+}
+
+export interface AprovacaoAgendamentoIa {
+  tipo: "agendamento";
+  token: string;
+  paciente_id: string;
+  inicio: string;
+  modalidade: Modalidade;
+  /** Só quando o psicólogo muda a duração no diálogo de edição. */
+  fim?: string;
+}
+
+export interface AprovacaoCancelamentoIa {
+  tipo: "cancelamento";
+  token: string;
+  agendamento_id: string;
+  origem: OrigemCancelamento;
+  cobrar?: boolean;
+  valor?: string;
+  data_vencimento?: string;
+}
+
+export interface RespostaAprovacaoIa {
+  interacao_id: string;
+  resultado: ResultadoIa;
+  agendamento: Agendamento;
+}

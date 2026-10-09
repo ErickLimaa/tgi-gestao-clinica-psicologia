@@ -236,7 +236,22 @@ const TEXTOS: Record<TipoDecisao, { titulo: string; botao: string; feito: string
   },
 };
 
-export function DialogoDecisaoCobranca({ agendamento, tipo, aoConcluir, aoFechar }: DialogoProps & { tipo: TipoDecisao }) {
+interface DecisaoProps extends Omit<DialogoProps, "agendamento"> {
+  agendamento: Pick<Agendamento, "id">;
+  tipo: TipoDecisao;
+  /**
+   * Na aprovação de uma sugestão do assistente (F7): nada vem marcado, porque a
+   * IA nunca decide cobrança (DF7-5). A sugestão de cobrança continua visível.
+   */
+  semPreSelecao?: boolean;
+  /**
+   * Troca a ação de envio. Na aprovação de uma sugestão do assistente, a
+   * decisão vai pela rota da IA, e não pela da agenda. Sem ela, chama a agenda.
+   */
+  enviar?: (cobrar: boolean, dados: DadosCobranca) => Promise<ResultadoOperacao>;
+}
+
+export function DialogoDecisaoCobranca({ agendamento, tipo, aoConcluir, aoFechar, semPreSelecao, enviar: enviarDecisao }: DecisaoProps) {
   const { sugestao, erro: erroSugestao } = useSugestao(agendamento.id);
   const [cobrar, setCobrar] = useState<boolean | null>(null);
   const [valor, setValor] = useState<string | null>(null);
@@ -246,13 +261,14 @@ export function DialogoDecisaoCobranca({ agendamento, tipo, aoConcluir, aoFechar
   const [enviando, setEnviando] = useState(false);
   const textos = TEXTOS[tipo];
 
-  // A resposta vem pré-marcada pela sugestão, até a pessoa escolher.
+  // A resposta vem pré-marcada pela sugestão, até a pessoa escolher (menos na
+  // aprovação de sugestão do assistente, em que nada vem marcado).
   const sugerido = sugestao
     ? tipo === "falta"
       ? sugestao.falta.cobrar
       : sugestao.cancelamento_pelo_paciente.cobrar
     : null;
-  const decisao = cobrar ?? sugerido;
+  const decisao = cobrar ?? (semPreSelecao ? null : sugerido);
   const motivo = sugestao ? (tipo === "falta" ? motivoDaFalta(sugestao) : motivoDoCancelamento(sugestao)) : null;
   const valorObrigatorio = sugestao?.valor_sugerido === null;
   const valorDoCampo = valor ?? valorParaCampo(sugestao?.valor_sugerido ?? null);
@@ -275,6 +291,10 @@ export function DialogoDecisaoCobranca({ agendamento, tipo, aoConcluir, aoFechar
     setErrosLocais({});
     setEnviando(true);
     try {
+      if (enviarDecisao) {
+        aoConcluir(await enviarDecisao(decisao, dados));
+        return;
+      }
       // Com "Não", não vão valor nem vencimento (V1).
       const resposta =
         tipo === "falta"

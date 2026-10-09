@@ -58,6 +58,9 @@ FINALIDADE_SUGESTAO_IA = "sugestao_ia"
 MINUTOS_PROPOSTA = 60
 
 MENSAGEM_PROPOSTA_INVALIDA = "A sugestão não é válida. Peça uma nova sugestão ao assistente."
+# Código do 409 da proposta vencida, para a tela distinguir este 409 dos outros
+# sem comparar o texto (F7).
+CODIGO_PROPOSTA_VENCIDA = "sugestao_vencida"
 MENSAGEM_PROPOSTA_VENCIDA = (
     "Esta sugestão venceu. Peça uma nova sugestão ao assistente ou descarte esta."
 )
@@ -227,7 +230,9 @@ def ler_proposta(token: str, *, segredo: str | None = None) -> dict:
             options={"require": ["sub", "iat", "exp", "finalidade"]},
         )
     except jwt.ExpiredSignatureError as erro:
-        raise Conflito(MENSAGEM_PROPOSTA_VENCIDA) from erro
+        raise Conflito(
+            MENSAGEM_PROPOSTA_VENCIDA, extras={"codigo": CODIGO_PROPOSTA_VENCIDA}
+        ) from erro
     except jwt.PyJWTError as erro:
         raise RegraViolada(MENSAGEM_PROPOSTA_INVALIDA) from erro
     try:

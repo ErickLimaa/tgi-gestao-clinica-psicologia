@@ -61,16 +61,19 @@ describe("itensDoMenu", () => {
 });
 
 describe("menus da F6", () => {
-  it("o menu da esquerda fica só com Início, Agenda, Pacientes, Prontuários e Financeiro", () => {
+  it("o menu da esquerda: Início, Agenda, Pacientes, Prontuários, Financeiro e, para o psicólogo, Assistente", () => {
     expect(rotulos(itensDoMenu(ADMIN, TELAS))).toEqual(["Início", "Agenda", "Pacientes"]);
     expect(rotulos(itensDoMenu(SECRETARIA, TELAS))).toEqual(["Início", "Agenda", "Pacientes", "Financeiro"]);
+    // F7 (DF7-1): o Assistente vem depois do Financeiro, só para o psicólogo.
     expect(rotulos(itensDoMenu(PSICOLOGA, TELAS))).toEqual([
       "Início",
       "Agenda",
       "Pacientes",
       "Prontuários",
       "Financeiro",
+      "Assistente",
     ]);
+    expect(rotulos(itensDoMenu({ ...SECRETARIA, acesso_administrativo: true }, TELAS))).not.toContain("Assistente");
   });
 
   it("o menu do nome traz Minha conta e as telas de administração permitidas", () => {

@@ -17,6 +17,7 @@ import AccountCircleIcon from "@mui/icons-material/AccountCircle";
 import HistoryIcon from "@mui/icons-material/History";
 import ManageAccountsIcon from "@mui/icons-material/ManageAccounts";
 import SettingsIcon from "@mui/icons-material/Settings";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 
 import type { Usuario } from "../api/tipos";
 import { temPermissao } from "../auth/permissoes";
@@ -49,6 +50,9 @@ const TelaConfiguracoes = lazy(() =>
   import("../telas/configuracoes/TelaConfiguracoes").then((m) => ({ default: m.TelaConfiguracoes })),
 );
 const TelaUsuarios = lazy(() => import("../telas/usuarios/TelaUsuarios").then((m) => ({ default: m.TelaUsuarios })));
+const TelaAssistente = lazy(() =>
+  import("../telas/assistente/TelaAssistente").then((m) => ({ default: m.TelaAssistente })),
+);
 const TelaAuditoria = lazy(() => import("../telas/auditoria/TelaAuditoria").then((m) => ({ default: m.TelaAuditoria })));
 
 export interface Tela extends Permissao {
@@ -132,6 +136,15 @@ export const TELAS: Tela[] = [
     elemento: <TelaCobranca />,
     perfis: ["secretaria", "psicologo"],
     menu: false,
+  },
+  // Assistente de IA (F7, DF7-1): só o perfil psicólogo, com ou sem acesso
+  // administrativo (V11). Secretária e administrador não veem.
+  {
+    caminho: "/assistente",
+    rotulo: "Assistente",
+    icone: AutoAwesomeIcon,
+    elemento: <TelaAssistente />,
+    perfis: ["psicologo"],
   },
   // Menu do nome, no topo (DF6-1): Minha conta para todos; Configurações para o
   // psicólogo e para quem tem acesso administrativo (qualquer psicólogo, V6);

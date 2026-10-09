@@ -35,7 +35,22 @@ from app.modulos.configuracao.repositorio import RepositorioHorarioAtendimento
 from app.modulos.financeiro.repositorio import RepositorioCobranca
 from app.modulos.ia import repositorio as modulo_repositorio_ia
 from app.modulos.ia import router as router_ia
-from app.modulos.ia.funcoes import Contexto, executar, instrucao_de_sistema
+from app.modulos.ia.funcoes import (
+    AVISO_SEM_FILTRO_DE_PACIENTE,
+    DESCRICAO_DAS_FUNCOES,
+    FUNCOES_COM_FILTRO_DE_PACIENTE,
+    REGRA_PACIENTE_NO_PARAMETRO,
+    REGRA_PERIODOS,
+    REGRA_SEM_TERMO_TECNICO,
+    REGRA_SUGESTAO_SEMPRE,
+    TEXTO_AGENDAMENTO_SEM_PACIENTE,
+    TEXTO_CANCELAMENTO_SEM_PACIENTE,
+    TEXTO_PACIENTE_NAO_IDENTIFICADO,
+    REGRA_TEXTO_SIMPLES,
+    Contexto,
+    executar,
+    instrucao_de_sistema,
+)
 from app.modulos.ia.groq import TEMPO_LIMITE_SEGUNDOS, obter_cliente_http_ia
 from app.modulos.ia.schemas import AprovacaoAgendamento
 from app.modulos.ia.servico import RESPOSTA_FORA_DE_ESCOPO, ServicoAssistente
@@ -48,7 +63,7 @@ from app.seguranca.token import (
     criar_token,
     ler_proposta,
 )
-from app.tempo import hoje
+from app.tempo import hoje, periodos_de_referencia
 from tests.test_agenda import (  # noqa: F401  (c é fixture)
     SEGUNDA,
     _esperar_bloqueio,
@@ -489,9 +504,11 @@ def test_sugestao_fica_pendente_com_token_e_proposta_para_a_tela(cliente, conexa
         "tipo": "agendamento",
         "paciente_id": str(c.paciente["id"]),
         "paciente_nome": c.paciente["nome_completo"],
+        "paciente_nome_social": None,
         "inicio": local(SEGUNDA, "09:00").isoformat(),
         "modalidade": "presencial",
     }
+    assert resposta["funcao"] == "sugerir_agendamento"
     conteudo = ler_proposta(sugestao["token"])
     assert conteudo["interacao_id"] == resposta["interacao_id"]
     assert conteudo["usuario_id"] == str(c.ana["id"])
@@ -511,8 +528,13 @@ def test_sem_funcao_a_resposta_e_fixa_e_fica_fora_de_escopo(cliente, conexao, gr
     resposta = perguntar_ok(cliente, c.ana, "O que você acha do quadro do paciente?")
 
     assert resposta["texto"] == RESPOSTA_FORA_DE_ESCOPO
+    assert RESPOSTA_FORA_DE_ESCOPO == (
+        "Só consigo ajudar com perguntas sobre agenda e finanças. Para agendar ou cancelar, "
+        "cite o paciente com @ e informe o dia e o horário."
+    )
     assert "ansiedade" not in json.dumps(resposta)
     assert resposta["resultado"] == "fora_escopo"
+    assert resposta["funcao"] is None
     assert resposta["dados"] is None and resposta["sugestao"] is None
     assert len(groq.requisicoes) == 1
     [linha] = interacoes(conexao)
@@ -615,6 +637,289 @@ def test_instrucao_traz_a_data_de_hoje_no_fuso_da_clinica(cliente, groq, c, monk
     assert esperado.isoformat() in instrucao["content"]
     assert f"{esperado:%d/%m/%Y}" in instrucao["content"]
     assert fuso in instrucao["content"]
+
+
+def test_periodos_de_referencia_em_datas_variadas():
+    """F7: os períodos que vão ao modelo, com a semana de segunda a domingo."""
+    quarta = periodos_de_referencia(date(2026, 10, 7))
+    assert quarta == {
+        "hoje": (date(2026, 10, 7), date(2026, 10, 7)),
+        "esta semana": (date(2026, 10, 5), date(2026, 10, 11)),
+        "semana passada": (date(2026, 9, 28), date(2026, 10, 4)),
+        "semana que vem": (date(2026, 10, 12), date(2026, 10, 18)),
+        "este mês": (date(2026, 10, 1), date(2026, 10, 31)),
+        "mês passado": (date(2026, 9, 1), date(2026, 9, 30)),
+    }
+    # Domingo é o último dia da semana dele
+    domingo = periodos_de_referencia(date(2026, 10, 11))
+    assert domingo["esta semana"] == (date(2026, 10, 5), date(2026, 10, 11))
+    assert domingo["semana que vem"] == (date(2026, 10, 12), date(2026, 10, 18))
+    # Dia 1º de março: o mês passado é fevereiro, com 28 dias em 2026
+    primeiro = periodos_de_referencia(date(2026, 3, 1))
+    assert primeiro["este mês"] == (date(2026, 3, 1), date(2026, 3, 31))
+    assert primeiro["mês passado"] == (date(2026, 2, 1), date(2026, 2, 28))
+    # Virada de ano: em janeiro, o mês passado é dezembro do ano anterior, e a
+    # semana passada atravessa o ano
+    janeiro = periodos_de_referencia(date(2027, 1, 1))
+    assert janeiro["mês passado"] == (date(2026, 12, 1), date(2026, 12, 31))
+    assert janeiro["esta semana"] == (date(2026, 12, 28), date(2027, 1, 3))
+    assert janeiro["semana passada"] == (date(2026, 12, 21), date(2026, 12, 27))
+    assert janeiro["este mês"] == (date(2027, 1, 1), date(2027, 1, 31))
+
+
+def test_instrucao_leva_os_periodos_calculados_na_data_da_pergunta(cliente, groq, c, monkeypatch):
+    """F7: a mesma pergunta sobre "esta semana" sempre recebe as mesmas datas."""
+    monkeypatch.setattr("app.modulos.ia.servico.hoje", lambda: date(2026, 10, 7))
+    groq.programar(texto())
+
+    perguntar_ok(cliente, c.ana, "Quantos atendimentos tive essa semana?")
+
+    instrucao = groq.corpos()[0]["messages"][0]["content"]
+    assert "Hoje é quarta-feira, 07/10/2026 (2026-10-07)" in instrucao
+    for linha in (
+        "- hoje: de 2026-10-07 a 2026-10-07",
+        "- esta semana: de 2026-10-05 a 2026-10-11",
+        "- semana passada: de 2026-09-28 a 2026-10-04",
+        "- semana que vem: de 2026-10-12 a 2026-10-18",
+        "- este mês: de 2026-10-01 a 2026-10-31",
+        "- mês passado: de 2026-09-01 a 2026-09-30",
+    ):
+        assert linha in instrucao
+    assert REGRA_PERIODOS in instrucao
+
+
+def test_instrucao_pede_o_paciente_no_parametro_e_sugestao_sempre(cliente, groq, c):
+    """0.22.0: o paciente citado vai no parâmetro "paciente"; pedido de agendamento ou
+    cancelamento sempre chama a sugestão; nada de "marcador" nem @P1 de exemplo."""
+    groq.programar(texto())
+
+    perguntar_ok(cliente, c.ana)
+
+    instrucao = groq.corpos()[0]["messages"][0]["content"]
+    assert REGRA_PACIENTE_NO_PARAMETRO in instrucao
+    assert REGRA_SUGESTAO_SEMPRE in instrucao
+    assert REGRA_SEM_TERMO_TECNICO in instrucao
+    assert '"citar o paciente com @"' in instrucao
+    # A frase antiga, que fazia o modelo desistir de chamar função, saiu
+    assert "não filtram por paciente" not in instrucao
+
+
+def test_parametro_paciente_e_opcional_nas_funcoes():
+    """O "paciente" é opcional nas quatro funções filtráveis e nas duas sugestões."""
+    parametros = {f["function"]["name"]: f["function"]["parameters"] for f in DESCRICAO_DAS_FUNCOES}
+    for nome in (*FUNCOES_COM_FILTRO_DE_PACIENTE, "sugerir_agendamento", "sugerir_cancelamento"):
+        assert "paciente" in parametros[nome]["properties"], nome
+        assert "paciente" not in parametros[nome]["required"], nome
+    assert "paciente" not in parametros["horarios_livres"]["properties"]
+    assert parametros["sugerir_agendamento"]["required"] == ["inicio", "modalidade"]
+
+
+# --------------------------------------------------------------------------
+# Filtro por paciente (0.22.0)
+# --------------------------------------------------------------------------
+
+_SEMANA = {"de": "2026-01-05", "ate": "2026-01-11"}
+
+
+@pytest.fixture
+def dois_pacientes(conexao, c):
+    """Na semana de 05/01/2026: da Ana com o paciente, da Ana com outro e do Bruno com o
+    paciente. Só o primeiro conta no filtro."""
+    outro = gravar_paciente(conexao, nome="Bianca Torres")
+    do_paciente = gravar_atendimento(conexao, c.paciente, c.ana, _em_janeiro(5, "09:00"),
+                                     status="realizado")
+    falta_do_paciente = gravar_atendimento(conexao, c.paciente, c.ana, _em_janeiro(6, "09:00"),
+                                           status="falta")
+    do_outro = gravar_atendimento(conexao, outro, c.ana, _em_janeiro(7, "09:00"),
+                                  status="realizado")
+    falta_do_outro = gravar_atendimento(conexao, outro, c.ana, _em_janeiro(8, "09:00"),
+                                        status="falta")
+    do_bruno = gravar_atendimento(conexao, c.paciente, c.bruno, _em_janeiro(5, "10:00"),
+                                  status="realizado")
+    gravar_cobranca(conexao, do_paciente, "150.00")
+    gravar_cobranca(conexao, falta_do_paciente, "75.00")
+    gravar_cobranca(conexao, do_outro, "200.00", pago="50.00", registrado_por=c.secretaria)
+    gravar_cobranca(conexao, falta_do_outro, "90.00")
+    gravar_cobranca(conexao, do_bruno, "300.00")
+    return outro
+
+
+def _com_mencao(cliente, quem, c, pergunta="Como está @P1?"):
+    return perguntar_ok(cliente, quem, pergunta, {"P1": str(c.paciente["id"])})
+
+
+@pytest.mark.parametrize("funcao, argumentos, so_do_paciente, todos", [
+    ("resumo_atendimentos", _SEMANA, {"total": 2}, {"total": 4}),
+    ("resumo_financeiro", _SEMANA,
+     {"quantidade_cobrancas": 2, "total_cobrado": "225.00"},
+     {"quantidade_cobrancas": 4, "total_cobrado": "515.00"}),
+    ("faltas_no_periodo", _SEMANA,
+     {"faltas": {"com_cobranca": 1, "sem_cobranca": 0}},
+     {"faltas": {"com_cobranca": 2, "sem_cobranca": 0}}),
+    ("cobrancas_pendentes", {},
+     {"quantidade": 2, "total_em_aberto": "225.00"},
+     {"quantidade": 4, "total_em_aberto": "465.00"}),
+])
+def test_funcoes_filtram_pelo_paciente_e_pelo_psicologo(
+    cliente, groq, c, dois_pacientes, funcao, argumentos, so_do_paciente, todos
+):
+    groq.programar(chama(funcao, paciente="P1", **argumentos), texto("Pronto, @P1."))
+    filtrada = _com_mencao(cliente, c.ana, c)
+    enviado_filtrado = groq.resultado_enviado()
+    groq.programar(chama(funcao, **argumentos), texto())
+    sem_filtro = perguntar_ok(cliente, c.ana, "E no total?")
+
+    for chave, valor in so_do_paciente.items():
+        assert filtrada["dados"][chave] == valor, chave
+    for chave, valor in todos.items():
+        assert sem_filtro["dados"][chave] == valor, chave
+    # A tela recebe o paciente filtrado; o modelo, só os números
+    assert filtrada["dados"]["paciente"] == {
+        "id": str(c.paciente["id"]),
+        "nome_completo": c.paciente["nome_completo"],
+        "nome_social": c.paciente["nome_social"],
+    }
+    assert "paciente" not in enviado_filtrado
+    assert "paciente" not in sem_filtro["dados"]
+    # Com o parâmetro, não há aviso
+    assert filtrada["aviso"] is None
+
+
+def test_cobrancas_pendentes_filtradas_listam_so_o_paciente(cliente, groq, c, dois_pacientes):
+    groq.programar(chama("cobrancas_pendentes", paciente="P1"), texto())
+
+    resposta = _com_mencao(cliente, c.ana, c)
+
+    assert {item["paciente_id"] for item in resposta["dados"]["cobrancas"]} == {
+        str(c.paciente["id"])
+    }
+
+
+@pytest.mark.parametrize("funcao, argumentos", [
+    ("resumo_atendimentos", _SEMANA),
+    ("resumo_financeiro", _SEMANA),
+    ("faltas_no_periodo", _SEMANA),
+    ("cobrancas_pendentes", {}),
+    ("sugerir_agendamento", {"inicio": "2026-01-13T10:00", "modalidade": "online"}),
+    ("sugerir_cancelamento", {"inicio": "2026-01-13T10:00"}),
+])
+def test_marcador_inexistente_tem_texto_fixo_e_uma_chamada_so(cliente, conexao, groq, c,
+                                                               funcao, argumentos):
+    groq.programar(chama(funcao, paciente="P2", **argumentos))
+
+    resposta = _com_mencao(cliente, c.ana, c)
+
+    assert resposta["texto"] == (
+        "Não encontrei o paciente citado. Digite @ e escolha o paciente na lista."
+    )
+    assert resposta["texto"] == TEXTO_PACIENTE_NAO_IDENTIFICADO
+    assert resposta["dados"] == {"situacao": "paciente_nao_identificado"}
+    assert resposta["sugestao"] is None
+    assert resposta["funcao"] == funcao
+    assert len(groq.requisicoes) == 1
+    [linha] = interacoes(conexao)
+    assert (linha["tipo_uso"], linha["resultado"], linha["funcao_chamada"]) == (
+        "consulta_gestao", "respondido", funcao,
+    )
+
+
+@pytest.mark.parametrize("funcao, argumentos, esperado", [
+    ("sugerir_agendamento", {"inicio": "2026-01-13T10:00", "modalidade": "presencial"},
+     "Para sugerir o agendamento, cite o paciente com @ e informe o dia e o horário."),
+    ("sugerir_cancelamento", {"inicio": "2026-01-13T10:00"},
+     "Para sugerir o cancelamento, cite o paciente com @ e informe o dia e o horário do "
+     "atendimento."),
+])
+def test_sugestao_sem_paciente_tem_texto_fixo_sem_token(cliente, conexao, groq, c,
+                                                        funcao, argumentos, esperado):
+    groq.programar(chama(funcao, **argumentos))
+
+    resposta = perguntar_ok(cliente, c.ana, "Agende uma consulta para terça às 10h.")
+
+    assert resposta["texto"] == esperado
+    assert resposta["texto"] in (TEXTO_AGENDAMENTO_SEM_PACIENTE, TEXTO_CANCELAMENTO_SEM_PACIENTE)
+    assert resposta["dados"] == {"situacao": "paciente_nao_informado"}
+    assert resposta["sugestao"] is None
+    assert resposta["resultado"] == "respondido"
+    assert len(groq.requisicoes) == 1
+    [linha] = interacoes(conexao)
+    assert (linha["tipo_uso"], linha["resultado"], linha["funcao_chamada"]) == (
+        "consulta_gestao", "respondido", funcao,
+    )
+    assert agendamentos_de(conexao, c.paciente) == []
+
+
+@pytest.mark.parametrize("funcao, argumentos", [
+    ("resumo_atendimentos", _SEMANA),
+    ("resumo_financeiro", _SEMANA),
+    ("faltas_no_periodo", _SEMANA),
+    ("cobrancas_pendentes", {}),
+])
+def test_aviso_so_quando_ha_mencao_e_falta_o_parametro(cliente, groq, c, funcao, argumentos):
+    groq.programar(chama(funcao, **argumentos), texto("Foram 3 atendimentos."))
+    esqueceu = _com_mencao(cliente, c.ana, c, "@P1 quantos atendimentos essa semana?")
+    groq.programar(chama(funcao, **argumentos), texto())
+    sem_mencao = perguntar_ok(cliente, c.ana, "Quantos atendimentos essa semana?")
+    groq.programar(chama(funcao, paciente="P1", **argumentos), texto())
+    com_parametro = _com_mencao(cliente, c.ana, c)
+
+    assert esqueceu["aviso"] == AVISO_SEM_FILTRO_DE_PACIENTE
+    assert sem_mencao["aviso"] is None
+    assert com_parametro["aviso"] is None
+    # O aviso é só para a tela: nada a mais vai ao Groq
+    for requisicao in groq.requisicoes:
+        assert AVISO_SEM_FILTRO_DE_PACIENTE not in requisicao.content.decode("utf-8")
+
+
+def test_horarios_livres_nunca_tem_aviso(cliente, groq, c):
+    """Horário livre nunca é de um paciente."""
+    groq.programar(chama("horarios_livres", **_SEMANA), texto())
+
+    resposta = _com_mencao(cliente, c.ana, c)
+
+    assert resposta["aviso"] is None
+
+
+def test_fora_de_escopo_e_sugestao_nao_tem_aviso(cliente, groq, c):
+    groq.programar(texto("Não sei."))
+    fora = perguntar_ok(cliente, c.ana, "Como @P1 está?", {"P1": str(c.paciente["id"])})
+    sugestao = sugerir_agendamento(cliente, groq, c, local(SEGUNDA, "09:00"))
+
+    assert fora["aviso"] is None
+    assert sugestao["aviso"] is None
+
+
+def test_instrucao_pede_texto_simples(cliente, groq, c):
+    """F7: a tela mostra a resposta como texto puro; a instrução pede texto simples,
+    sem tabelas nem Markdown, e vai em toda pergunta."""
+    instrucao = instrucao_de_sistema(date(2026, 10, 5), "America/Sao_Paulo")
+    assert REGRA_TEXTO_SIMPLES in instrucao
+    assert "sem tabelas" in REGRA_TEXTO_SIMPLES and "Markdown" in REGRA_TEXTO_SIMPLES
+
+    consultar(cliente, groq, c.ana, "cobrancas_pendentes")
+
+    primeira = groq.corpos()[0]["messages"][0]
+    assert primeira["role"] == "system"
+    assert REGRA_TEXTO_SIMPLES in primeira["content"]
+
+
+def test_resposta_traz_a_funcao_chamada(cliente, conexao, groq, c):
+    resposta = consultar(cliente, groq, c.ana, "cobrancas_pendentes")
+
+    assert resposta["funcao"] == "cobrancas_pendentes"
+    [linha] = interacoes(conexao)
+    assert linha["funcao_chamada"] == resposta["funcao"]
+
+
+def test_horario_ocupado_na_aprovacao_e_409_sem_codigo(cliente, conexao, groq, c):
+    """F7: só a vencida e a já decidida têm código; os outros 409 vêm só com o detalhe."""
+    gravar_atendimento(conexao, c.paciente, c.ana, local(SEGUNDA, "09:00"))
+    sugestao = sugerir_agendamento(cliente, groq, c, local(SEGUNDA, "09:00"))
+
+    resposta = aprovar(cliente, c.ana, sugestao["interacao_id"], corpo_agendamento(sugestao))
+
+    assert resposta.status_code == 409
+    assert set(resposta.json()) == {"detalhe"}
 
 
 def test_instrucao_diz_o_dia_da_semana():
@@ -797,6 +1102,7 @@ def test_sugerir_cancelamento_localiza_o_agendamento(cliente, conexao, groq, c):
         "agendamento_id": agendamento_id,
         "paciente_id": str(c.paciente["id"]),
         "paciente_nome": c.paciente["nome_completo"],
+        "paciente_nome_social": None,
         "inicio": local(SEGUNDA, "09:00").isoformat(),
         "fim": local(SEGUNDA, "10:00").isoformat(),
         "modalidade": "presencial",
@@ -829,12 +1135,13 @@ def test_marcador_que_nao_esta_no_mapa_nao_sugere(cliente, conexao, groq, c):
     groq.programar(
         chama("sugerir_agendamento", paciente="P2", inicio=no_formato(local(SEGUNDA, "09:00")),
               modalidade="online"),
-        texto(),
     )
 
     resposta = perguntar_ok(cliente, c.ana, "Marque @P1", {"P1": str(c.paciente["id"])})
 
-    assert groq.resultado_enviado() == {"situacao": "paciente_nao_identificado"}
+    # 0.22.0: texto fixo do backend, sem a segunda chamada ao Groq
+    assert resposta["texto"] == TEXTO_PACIENTE_NAO_IDENTIFICADO
+    assert len(groq.requisicoes) == 1
     assert resposta["sugestao"] is None
     assert interacoes(conexao)[0]["tipo_uso"] == "consulta_gestao"
 
@@ -1020,7 +1327,7 @@ def test_nada_sensivel_e_enviado_ao_groq(cliente, conexao, groq, c, monkeypatch)
         modulo_config.config, chaves_criptografia=(Fernet.generate_key().decode(),)))
     paciente = gravar_paciente(
         conexao, nome="Zuleica Paranhos Quintela", cpf="52998224725",
-        email="zuleica.quintela@exemplo.com", valor_sessao_acordado=Decimal("180.00"),
+        nome_social="Zeca Varanda", email="zuleica.quintela@exemplo.com", valor_sessao_acordado=Decimal("180.00"),
         contato_emergencia_nome="Otaviano Quintela", contato_emergencia_telefone="11 91234-5678",
     )
     conexao.execute("UPDATE paciente SET telefone = %s, atualizado_em = now() WHERE id = %s",
@@ -1052,6 +1359,11 @@ def test_nada_sensivel_e_enviado_ao_groq(cliente, conexao, groq, c, monkeypatch)
         (chama("sugerir_cancelamento", paciente="P1",
                inicio=no_formato(local(SEGUNDA, "09:00"))),
          "Cancele o horário de @P1 na segunda às 9h"),
+        # 0.22.0: as quatro funções com o filtro por paciente
+        (chama("resumo_atendimentos", paciente="P1", **periodo), "Quantos atendimentos @P1 teve?"),
+        (chama("resumo_financeiro", paciente="P1", **periodo), "Quanto @P1 pagou?"),
+        (chama("cobrancas_pendentes", paciente="P1"), "Quais cobranças pendentes @P1 tem?"),
+        (chama("faltas_no_periodo", paciente="P1", **periodo), "Quantas faltas @P1 teve?"),
     ]
     respostas = []
     for chamada, pergunta in perguntas:
@@ -1060,6 +1372,7 @@ def test_nada_sensivel_e_enviado_ao_groq(cliente, conexao, groq, c, monkeypatch)
 
     proibidos = [
         "Zuleica", "Paranhos", "Quintela", "ZPQ", "Z.P.Q", "52998224725", "529.982.247-25",
+        "Zeca", "Varanda",
         "zuleica.quintela@exemplo.com", "exemplo.com", "97654", "3210", "Otaviano", "91234",
         str(paciente["id"]), "insonia", "luto", "Topico clinico", "sigiloso",
     ]
@@ -1071,7 +1384,7 @@ def test_nada_sensivel_e_enviado_ao_groq(cliente, conexao, groq, c, monkeypatch)
         + r.content.decode("utf-8")
         for r in groq.requisicoes
     ]
-    assert len(enviados) == 14
+    assert len(enviados) == 22
     for enviado in enviados:
         for proibido in proibidos:
             assert proibido.lower() not in enviado.lower(), (proibido, enviado)
@@ -1082,11 +1395,19 @@ def test_nada_sensivel_e_enviado_ao_groq(cliente, conexao, groq, c, monkeypatch)
         json.loads(m["tool_calls"][0]["function"]["arguments"])
         for corpo in groq.corpos() for m in corpo["messages"] if m.get("tool_calls")
     ]
-    assert [a["paciente"] for a in argumentos if "paciente" in a] == ["P1", "P1"]
+    assert [a["paciente"] for a in argumentos if "paciente" in a] == ["P1"] * 6
     assert respostas[2]["dados"]["cobrancas"][0]["paciente_nome"] == "Zuleica Paranhos Quintela"
     assert respostas[5]["sugestao"]["proposta"]["paciente_nome"] == "Zuleica Paranhos Quintela"
     assert respostas[6]["sugestao"]["proposta"]["paciente_nome"] == "Zuleica Paranhos Quintela"
+    # O nome social vai só para a tela (F7)
+    assert respostas[2]["dados"]["cobrancas"][0]["paciente_nome_social"] == "Zeca Varanda"
+    assert respostas[5]["sugestao"]["proposta"]["paciente_nome_social"] == "Zeca Varanda"
+    assert respostas[6]["sugestao"]["proposta"]["paciente_nome_social"] == "Zeca Varanda"
     assert respostas[1]["dados"]["total_cobrado"] == "270.00"
+    # Filtradas pelo paciente: os números são dele, e o nome vai só para a tela
+    assert respostas[8]["dados"]["total_cobrado"] == "270.00"
+    assert respostas[9]["dados"]["paciente"]["nome_social"] == "Zeca Varanda"
+    assert respostas[7]["dados"]["paciente"]["nome_completo"] == "Zuleica Paranhos Quintela"
 
 
 def test_nada_da_conversa_e_guardado(cliente, conexao, groq, c, caplog):
@@ -1322,7 +1643,10 @@ def test_aprovar_ou_descartar_o_que_nao_esta_pendente_da_409(cliente, conexao, g
 
     for resposta in (de_novo, descarte):
         assert resposta.status_code == 409
-        assert resposta.json() == {"detalhe": "Esta sugestão não está mais pendente."}
+        assert resposta.json() == {
+            "detalhe": "Esta sugestão não está mais pendente.",
+            "codigo": "sugestao_decidida",
+        }
     assert len(agendamentos_de(conexao, c.paciente)) == (1 if primeira == "aprovar" else 0)
 
 
@@ -1404,9 +1728,10 @@ def test_token_vencido_da_409_mas_a_sugestao_pode_ser_descartada(cliente, conexa
     )
     assert expira_em < datetime.now(timezone.utc)
 
-    _recusada(aprovar(cliente, c.ana, sugestao["interacao_id"],
-                      corpo_agendamento(sugestao, token=vencido)),
-              409, MENSAGEM_PROPOSTA_VENCIDA)
+    vencida = aprovar(cliente, c.ana, sugestao["interacao_id"],
+                      corpo_agendamento(sugestao, token=vencido))
+    assert vencida.status_code == 409, vencida.text
+    assert vencida.json() == {"detalhe": MENSAGEM_PROPOSTA_VENCIDA, "codigo": "sugestao_vencida"}
     assert interacao(conexao, sugestao["interacao_id"])["resultado"] == "pendente"
 
     assert descartar(cliente, c.ana, sugestao["interacao_id"]).status_code == 200

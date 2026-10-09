@@ -358,3 +358,52 @@ precisa do que está em "Teste manual do Google Calendar" (no `backend/README.md
 7. **Navegador.** Nas ferramentas do navegador (F12), confira que o Session Storage tem
    só `clinica.token`, o Local Storage no máximo `clinica.email`, e que nenhuma senha
    aparece no Console nem na barra de endereço.
+
+## Teste manual da F7 (assistente de IA)
+
+É o teste real que ficou pendente da Etapa 11, agora pela tela. A chave do Groq fica só no
+`backend/.env` (`IA_CHAVE_API`), colocada por quem roda o teste; ela nunca vai para o
+frontend. A conta no Groq, com a retenção zero de dados, e o `.env` estão em "Teste manual
+do assistente de IA", no `backend/README.md`. Use só pacientes inventados.
+
+1. **Tela inicial.** Como psicólogo, no cartão "Pergunte ao assistente", clique em "Quais
+   cobranças estão pendentes?": o assistente abre já com a resposta, a lista das cobranças
+   com o link "Ver" para cada uma, e a barra de endereço mostra só `/assistente`.
+2. **Horários livres.** Pergunte "Quais são meus horários livres na próxima semana?" e
+   confira com a agenda. A resposta vem em texto simples, sem tabelas nem símbolos de
+   Markdown.
+3. **Agendamento.** Escreva "Agende ", digite `@` e o começo do nome de um paciente,
+   escolha-o na lista (o nome aparece destacado no campo) e complete com "na terça às 14h,
+   presencial". Aprove a sugestão e clique em "Ver na agenda": o agendamento está lá (e no
+   Google, se conectado).
+4. **Agendamento editado.** Peça outro agendamento, clique em "Editar", troque o horário e
+   aprove: o cartão mostra "Aprovada com edição".
+5. **Cancelamento.** Peça para cancelar um agendamento com menção ("Cancele o horário de
+   @Paciente na quarta às 10h"). Aprove, escolha "O paciente" e decida cobrar: nada vem
+   marcado. Confira a cobrança no Financeiro.
+6. **Descarte.** Peça uma sugestão e clique em "Descartar".
+7. **Fora de escopo.** Pergunte sobre como o paciente está emocionalmente: a resposta é a
+   frase fixa "Só consigo ajudar com perguntas sobre agenda e finanças. Para agendar ou
+   cancelar, cite o paciente com @ e informe o dia e o horário.". Peça também "Agende uma
+   consulta para terça às 10h", sem citar paciente: a resposta é a mesma frase, que
+   orienta a citar o paciente.
+8. **Pseudonimização.** Com o navegador em F12, aba "Rede", abra a requisição
+   `perguntas` de uma pergunta com menção: o corpo traz `@P1` e o id em `mencoes`, sem o
+   nome do paciente. Na resposta, a tela mostra o nome no lugar de `P1`.
+9. **Menção desfeita.** Num campo com menção, apague a última letra do nome: a menção
+   inteira some do campo.
+10. **Saída.** Com uma sugestão pendente, clique em "Início": aparece "Há sugestões sem
+    decisão. Se sair, elas não aparecerão mais.". Sem sugestão pendente, sai direto.
+11. **Secretária.** Como secretária, confira que não há item "Assistente" no menu nem
+    cartão na tela inicial.
+12. **Auditoria.** Como administrador, na Auditoria, filtre a entidade "Assistente de IA":
+    aparecem as linhas das perguntas e decisões, e o agendamento aprovado aparece com a
+    origem "Assistente de IA".
+13. **Navegador.** Nas ferramentas do navegador (F12), confira que o Session Storage tem
+    só `clinica.token`, o Local Storage no máximo `clinica.email`, e que nenhuma pergunta
+    nem nome de paciente aparece no Console nem na barra de endereço. Saia e entre com
+    outro usuário: a conversa anterior não aparece.
+
+**Prints para o artigo:** o cartão da tela inicial; uma conversa com dados; uma sugestão
+aguardando aprovação; a resposta fora de escopo; e o corpo da requisição do passo 8, que
+mostra a pseudonimização.

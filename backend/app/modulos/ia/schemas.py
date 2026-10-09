@@ -71,6 +71,11 @@ class Sugestao(BaseModel):
 class RespostaPergunta(BaseModel):
     interacao_id: UUID
     resultado: Resultado
+    # A função chamada, a mesma gravada em funcao_chamada, ou null (F7).
+    funcao: str | None = None
+    # Com menção, nas funções que não filtram por paciente (F7): o resultado é de
+    # todos os atendimentos. Só para a tela, nunca para o modelo.
+    aviso: str | None = None
     texto: str
     # Resultado da função para a tela, que pode ter nomes. Null sem função.
     dados: dict | None = None

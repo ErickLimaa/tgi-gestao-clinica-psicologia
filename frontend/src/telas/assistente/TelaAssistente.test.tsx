@@ -1,0 +1,385 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+
+import type { Usuario } from "../../api/tipos";
+import {
+  ADMIN,
+  chamadas,
+  PSICOLOGA,
+  renderizarAppComEndereco,
+  respostaJson,
+  SECRETARIA,
+  simularApiLogado,
+} from "../../testes/auxiliares";
+import {
+  COBRANCAS_PENDENTES,
+  FALTAS,
+  FORA_DE_ESCOPO,
+  HORARIOS_LIVRES,
+  resposta,
+  RESUMO_ATENDIMENTOS,
+  RESUMO_FINANCEIRO,
+} from "../../testes/assistente";
+import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL } from "../../testes/pacientes";
+
+import "./TelaAssistente";
+
+type Rotas = Parameters<typeof simularApiLogado>[1];
+type Api = ReturnType<typeof simularApiLogado>;
+
+const PERGUNTAS = "POST /api/ia/perguntas";
+
+function abrir(rotas: Rotas = {}, usuario: Usuario = PSICOLOGA) {
+  const api = simularApiLogado(usuario, {
+    "GET /api/pacientes": (url) => {
+      const busca = (url.searchParams.get("busca") ?? "").toLowerCase();
+      return respostaJson(
+        200,
+        [ADULTO, COM_NOME_SOCIAL].filter((p) =>
+          [p.nome_completo, p.nome_social ?? ""].some((nome) => nome.toLowerCase().startsWith(busca)),
+        ),
+      );
+    },
+    ...rotas,
+  });
+  renderizarAppComEndereco("/assistente");
+  return api;
+}
+
+/** Corpos JSON enviados a uma rota, na ordem. */
+function corpos(api: Api, chave: string): unknown[] {
+  return api.mock.calls
+    .filter(([endereco, init]) => `${init?.method ?? "GET"} ${new URL(String(endereco)).pathname}` === chave)
+    .map(([, init]) => JSON.parse(String(init?.body)));
+}
+
+async function campo(): Promise<HTMLTextAreaElement> {
+  return (await screen.findByLabelText("Pergunta")) as HTMLTextAreaElement;
+}
+
+async function digitar(texto: string) {
+  fireEvent.change(await campo(), { target: { value: texto } });
+}
+
+/** Digita "@termo" no fim do texto atual e escolhe o paciente na lista. */
+async function mencionar(termo: string, nomeNaLista: string) {
+  const atual = (await campo()).value;
+  await digitar(`${atual}@${termo}`);
+  const opcao = await screen.findByRole("option", { name: new RegExp(nomeNaLista) });
+  fireEvent.mouseDown(opcao);
+}
+
+function enviar() {
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+}
+
+async function perguntarSemMencao(texto: string) {
+  await digitar(texto);
+  enviar();
+}
+
+const conversa = () => screen.getByLabelText("Conversa");
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(AGORA_TESTE);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("assistente: permissões", () => {
+  it.each([
+    ["secretária", SECRETARIA],
+    ["administrador", ADMIN],
+  ])("%s não abre a tela", async (_, usuario) => {
+    simularApiLogado(usuario, {});
+    renderizarAppComEndereco("/assistente");
+
+    expect(await screen.findByText("Você não tem acesso a esta tela.")).toBeTruthy();
+  });
+
+  it("o psicólogo vê o texto do topo e o aviso sobre nomes sem @", async () => {
+    abrir();
+
+    expect(await screen.findByText(/O assistente responde sobre agenda e finanças/)).toBeTruthy();
+    expect(screen.getByText("Use @ para citar um paciente. Nomes digitados sem @ são enviados ao serviço de IA.")).toBeTruthy();
+  });
+
+  it("o 403 mostra o detalhe do backend", async () => {
+    abrir({ [PERGUNTAS]: respostaJson(403, { detalhe: "Só o psicólogo pode usar o assistente de IA." }) });
+
+    await perguntarSemMencao("Como está minha agenda?");
+
+    expect(await screen.findByText("Só o psicólogo pode usar o assistente de IA.")).toBeTruthy();
+  });
+});
+
+describe("assistente: menção com @", () => {
+  it("o nome aparece na tela, e a requisição leva só o marcador e o id", async () => {
+    const api = abrir({ [PERGUNTAS]: respostaJson(200, resposta()) });
+    await digitar("Agende ");
+    await mencionar("Al", "Alex Lima");
+
+    // Na tela, o nome social em destaque (DF2-4)
+    expect((await campo()).value).toBe("Agende @Alex Lima ");
+    expect(screen.getByText("Pacientes citados: Alex Lima")).toBeTruthy();
+    await digitar(`${(await campo()).value}na quarta às 14h`);
+    enviar();
+
+    await waitFor(() => expect(corpos(api, PERGUNTAS)).toHaveLength(1));
+    const [corpo] = corpos(api, PERGUNTAS);
+    expect(corpo).toEqual({ texto: "Agende @P1 na quarta às 14h", mencoes: { P1: COM_NOME_SOCIAL.id } });
+    const enviado = JSON.stringify(corpo);
+    for (const sensivel of [
+      COM_NOME_SOCIAL.nome_completo,
+      "Alex",
+      "Lima",
+      COM_NOME_SOCIAL.cpf as string,
+      COM_NOME_SOCIAL.telefone,
+      COM_NOME_SOCIAL.email as string,
+    ]) {
+      expect(enviado).not.toContain(sensivel);
+    }
+    // A pergunta aparece no cartão como o psicólogo escreveu, com o nome
+    expect(within(conversa()).getByText("Agende @Alex Lima na quarta às 14h")).toBeTruthy();
+  });
+
+  it("duas menções viram P1 e P2", async () => {
+    const api = abrir({ [PERGUNTAS]: respostaJson(200, resposta()) });
+    await digitar("Compare ");
+    await mencionar("Mar", "Maria Souza");
+    await digitar(`${(await campo()).value}e `);
+    await mencionar("Al", "Alex Lima");
+    enviar();
+
+    await waitFor(() => expect(corpos(api, PERGUNTAS)).toHaveLength(1));
+    expect(corpos(api, PERGUNTAS)[0]).toEqual({
+      texto: "Compare @P1 e @P2",
+      mencoes: { P1: ADULTO.id, P2: COM_NOME_SOCIAL.id },
+    });
+  });
+
+  it("menção alterada à mão sai inteira do texto e do mapa", async () => {
+    const api = abrir({ [PERGUNTAS]: respostaJson(200, resposta()) });
+    await digitar("Agende ");
+    await mencionar("Mar", "Maria Souza");
+    const texto = (await campo()).value; // "Agende @Maria Souza "
+    // Backspace no fim do nome
+    await digitar(texto.slice(0, texto.length - 2) + texto.slice(texto.length - 1));
+
+    expect((await campo()).value).toBe("Agende  ");
+    expect(screen.queryByText(/Pacientes citados/)).toBeNull();
+    await digitar("Agende amanhã");
+    enviar();
+
+    await waitFor(() => expect(corpos(api, PERGUNTAS)).toHaveLength(1));
+    expect(corpos(api, PERGUNTAS)[0]).toEqual({ texto: "Agende amanhã", mencoes: {} });
+    expect(JSON.stringify(corpos(api, PERGUNTAS))).not.toContain("Maria");
+  });
+});
+
+describe("assistente: respostas", () => {
+  it("o texto aparece como texto, sem virar HTML", async () => {
+    abrir({
+      [PERGUNTAS]: respostaJson(200, resposta({ texto: "<b>negrito</b> e <script>alert(1)</script>\nsegunda linha" })),
+    });
+    await perguntarSemMencao("Teste");
+
+    expect(await within(conversa()).findByText(/<b>negrito<\/b> e <script>alert\(1\)<\/script>/)).toBeTruthy();
+    expect(conversa().querySelector("b")).toBeNull();
+    expect(conversa().querySelector("script")).toBeNull();
+  });
+
+  it("os marcadores da resposta aparecem com o nome do paciente mencionado", async () => {
+    abrir({ [PERGUNTAS]: respostaJson(200, COBRANCAS_PENDENTES) });
+    await digitar("Quais cobranças de ");
+    await mencionar("Mar", "Maria Souza");
+    enviar();
+
+    // O texto vem em pedaços (o nome em destaque); o bloco inteiro é o pai deles.
+    const pedaco = await within(conversa()).findByText(/Você tem 2 cobranças em aberto/);
+    const bloco = pedaco.parentElement as HTMLElement;
+    expect(bloco.textContent).toBe("Você tem 2 cobranças em aberto, uma delas de Maria Souza.");
+    expect(within(bloco).getByText("Maria Souza").tagName).toBe("STRONG");
+  });
+
+  it("cobranças pendentes: lista com nome social, saldo em reais e link para a cobrança", async () => {
+    abrir({ [PERGUNTAS]: respostaJson(200, COBRANCAS_PENDENTES) });
+    await perguntarSemMencao("Quais cobranças estão pendentes?");
+
+    const tabela = await screen.findByRole("table", { name: "Cobranças pendentes" });
+    expect(within(tabela).getByText("Alex Lima")).toBeTruthy();
+    expect(within(tabela).getByText("R$ 0,10")).toBeTruthy();
+    expect(within(tabela).getByText("R$ 0,20")).toBeTruthy();
+    expect(within(tabela).getByText("Parcial")).toBeTruthy();
+    // Dinheiro a partir do texto da API, sem ponto flutuante (0,1 + 0,2)
+    expect(screen.getByText("R$ 0,30")).toBeTruthy();
+    const links = within(tabela).getAllByRole("link", { name: "Ver" });
+    expect(links[0].getAttribute("href")).toBe("/financeiro/77777777-0000-0000-0000-000000000001");
+  });
+
+  it.each([
+    ["resumo financeiro", RESUMO_FINANCEIRO, ["R$ 1.234,56", "R$ 1.000,00", "R$ 234,56", "Período: de 01/10/2026 a 31/10/2026"]],
+    ["resumo de atendimentos", RESUMO_ATENDIMENTOS, ["Realizados", "Faltas", "Total", "Período: de 05/10/2026 a 11/10/2026"]],
+    ["horários livres", HORARIOS_LIVRES, ["07/10/2026: 08:00 às 12:00, 14:00 às 18:00", "08/10/2026: 09:00 às 10:00"]],
+    ["faltas", FALTAS, ["Faltas com cobrança", "Cancelamentos pelo paciente sem cobrança"]],
+  ])("mostra os dados de %s", async (_, corpo, textos) => {
+    abrir({ [PERGUNTAS]: respostaJson(200, corpo) });
+    await perguntarSemMencao("Pergunta");
+
+    const dados = await screen.findByRole("group", { name: "Dados da resposta" });
+    for (const texto of textos) {
+      expect(within(dados).getByText(texto)).toBeTruthy();
+    }
+  });
+
+  it("resultado filtrado mostra o nome do paciente junto do período, com o nome social em destaque", async () => {
+    abrir({
+      [PERGUNTAS]: respostaJson(200, {
+        ...RESUMO_ATENDIMENTOS,
+        dados: {
+          ...RESUMO_ATENDIMENTOS.dados,
+          paciente: { id: COM_NOME_SOCIAL.id, nome_completo: COM_NOME_SOCIAL.nome_completo, nome_social: COM_NOME_SOCIAL.nome_social },
+        },
+      }),
+    });
+    await digitar("Quantos atendimentos ");
+    await mencionar("Al", "Alex Lima");
+    enviar();
+
+    const dados = await screen.findByRole("group", { name: "Dados da resposta" });
+    expect(within(dados).getByText("Alex Lima").tagName).toBe("STRONG");
+    expect(within(dados).getByText(/Paciente:/)).toBeTruthy();
+    expect(within(dados).getByText("Período: de 05/10/2026 a 11/10/2026")).toBeTruthy();
+    expect(within(dados).queryByText(/Alexandre Lima/)).toBeNull();
+  });
+
+  it("cobranças filtradas mostram o nome do paciente", async () => {
+    abrir({
+      [PERGUNTAS]: respostaJson(200, {
+        ...COBRANCAS_PENDENTES,
+        dados: {
+          ...COBRANCAS_PENDENTES.dados,
+          paciente: { id: ADULTO.id, nome_completo: ADULTO.nome_completo, nome_social: null },
+        },
+      }),
+    });
+    await perguntarSemMencao("Quais cobranças pendentes?");
+
+    const dados = await screen.findByRole("group", { name: "Dados da resposta" });
+    expect(within(dados).getByText(/Paciente:/).textContent).toBe("Paciente: Maria Souza");
+  });
+
+  it.each([
+    ["resumo_atendimentos", "paciente_nao_identificado", "Não encontrei o paciente citado. Digite @ e escolha o paciente na lista."],
+    ["sugerir_agendamento", "paciente_nao_informado", "Para sugerir o agendamento, cite o paciente com @ e informe o dia e o horário."],
+  ])("%s com %s: o texto fixo, sem dados nem sugestão", async (funcao, situacao, textoFixo) => {
+    abrir({
+      [PERGUNTAS]: respostaJson(200, resposta({ funcao: funcao as never, texto: textoFixo, dados: { situacao } })),
+    });
+    await perguntarSemMencao("Agende uma consulta para terça às 10h.");
+
+    expect(await screen.findByText(textoFixo)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Dados da resposta" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Sugestão do assistente" })).toBeNull();
+  });
+
+  it("o aviso de resultado de todos os atendimentos aparece acima dos dados", async () => {
+    const aviso = "Este resultado considera todos os seus atendimentos, não só o paciente citado.";
+    abrir({ [PERGUNTAS]: respostaJson(200, { ...RESUMO_ATENDIMENTOS, aviso }) });
+    await digitar("Quantos atendimentos ");
+    await mencionar("Mar", "Maria Souza");
+    enviar();
+
+    const alerta = await within(conversa()).findByText(aviso);
+    const dados = screen.getByRole("group", { name: "Dados da resposta" });
+    // O aviso vem antes dos dados no cartão
+    expect(alerta.compareDocumentPosition(dados) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("sem aviso na resposta, nenhum aviso aparece", async () => {
+    abrir({ [PERGUNTAS]: respostaJson(200, RESUMO_ATENDIMENTOS) });
+    await perguntarSemMencao("Quantos atendimentos essa semana?");
+
+    await screen.findByRole("group", { name: "Dados da resposta" });
+    expect(screen.queryByText(/considera todos os seus atendimentos/)).toBeNull();
+  });
+
+  it("fora de escopo aparece com a frase fixa, sem erro e sem dados", async () => {
+    abrir({ [PERGUNTAS]: respostaJson(200, FORA_DE_ESCOPO) });
+    await perguntarSemMencao("Como o paciente está emocionalmente?");
+
+    expect(
+      await screen.findByText(
+        "Só consigo ajudar com perguntas sobre agenda e finanças. Para agendar ou cancelar, cite o paciente com @ e informe o dia e o horário.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Dados da resposta" })).toBeNull();
+  });
+});
+
+describe("assistente: espera e falhas", () => {
+  it("o botão fica desativado e o cartão mostra Consultando... durante a espera", async () => {
+    let responder: (r: Response) => void = () => undefined;
+    abrir({
+      [PERGUNTAS]: (() => new Promise<Response>((resolver) => (responder = resolver))) as unknown as () => Response,
+    });
+    await perguntarSemMencao("Como está minha agenda?");
+
+    expect(await screen.findByText("Consultando...")).toBeTruthy();
+    await digitar("Outra pergunta");
+    expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(true);
+
+    responder(respostaJson(200, resposta({ texto: "Tudo certo." })));
+    expect(await screen.findByText("Tudo certo.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("503 mostra o detalhe e Tentar de novo, que reenvia a mesma pergunta", async () => {
+    let tentativas = 0;
+    const api = abrir({
+      [PERGUNTAS]: () => {
+        tentativas += 1;
+        return tentativas === 1
+          ? respostaJson(503, { detalhe: "O assistente não está disponível agora. Tente de novo em alguns minutos." })
+          : respostaJson(200, resposta({ texto: "Agora deu certo." }));
+      },
+    });
+    await perguntarSemMencao("Como está minha agenda?");
+
+    expect(await screen.findByText("O assistente não está disponível agora. Tente de novo em alguns minutos.")).toBeTruthy();
+    // A pergunta continua no cartão
+    expect(within(conversa()).getByText("Como está minha agenda?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    expect(await screen.findByText("Agora deu certo.")).toBeTruthy();
+    expect(corpos(api, PERGUNTAS)).toEqual([
+      { texto: "Como está minha agenda?", mencoes: {} },
+      { texto: "Como está minha agenda?", mencoes: {} },
+    ]);
+  });
+
+  it("pergunta acima de 500 caracteres é bloqueada pelo contador", async () => {
+    const api = abrir();
+    await digitar("a".repeat(501));
+
+    expect(screen.getByText(/501\/500/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(true);
+    await digitar("a".repeat(500));
+    expect((screen.getByRole("button", { name: "Enviar" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(chamadas(api).some((c) => c.startsWith(PERGUNTAS))).toBe(false);
+  });
+
+  it("Limpar conversa apaga os cartões", async () => {
+    abrir({ [PERGUNTAS]: respostaJson(200, resposta({ texto: "Resposta qualquer." })) });
+    await perguntarSemMencao("Pergunta");
+    await screen.findByText("Resposta qualquer.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpar conversa" }));
+
+    expect(screen.queryByText("Resposta qualquer.")).toBeNull();
+  });
+});

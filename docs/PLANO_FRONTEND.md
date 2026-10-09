@@ -142,7 +142,7 @@ commit, como no backend.
 | **F4** (concluída) | Prontuário, sessões, adendos, encerramento e reabertura; as cinco sugestões do `SUGESTOES.md`; sessão por inatividade (`docs/ETAPA_F4.md`; decisões na seção 12) |
 | **F5** (concluída) | Financeiro: lista com filtros e totais, detalhe da cobrança com pagamentos e ações, atalhos na agenda, no paciente e na tela inicial (`docs/ETAPA_F5.md`; decisões na seção 13) |
 | **F6** (concluída) | Configurações (atendimento, grade de horários e Google), Minha conta, usuários com senha provisória e auditoria (`docs/ETAPA_F6.md`; decisões na seção 14) |
-| **F7** | Assistente de IA, com menção `@` e aprovação de sugestões |
+| **F7** (concluída) | Assistente de IA, com menção `@`, pseudonimização, aprovação de sugestões e o cartão da tela inicial (`docs/ETAPA_F7.md`; decisões na seção 15) |
 
 A ordem segue a dependência das telas e deixa a IA por último, porque ela usa a
 agenda pronta para aprovar sugestões.
@@ -645,3 +645,73 @@ e `003_psicologo_administrativo.sql`. Os ajustes pedidos pelo Erick antes do com
 
 **Pontos em aberto, para decisão do Erick:** exportar a auditoria e validade máxima para
 a senha provisória.
+
+---
+
+## 15. Decisões da Etapa F7 (assistente de IA)
+
+Aprovadas pelo Erick em 08/10/2026, com as respostas ao plano em 09/10/2026.
+Especificação em `docs/ETAPA_F7.md`. Nenhuma biblioteca nova. No backend, versão
+`0.21.0`.
+
+- **DF7-1. Tela "Assistente" (`/assistente`).** No menu da esquerda, depois de
+  "Financeiro", só para o perfil psicólogo. Campo de pergunta fixo embaixo, com contador,
+  e as respostas em cartões acima, rolando até a última. **A conversa vive só no estado da
+  tela**: nada vai para o armazenamento do navegador, o endereço ou o console; sair da
+  tela, sair do sistema (inclusive por inatividade) ou trocar de usuário a apaga. Botão
+  "Limpar conversa" e o texto do topo sobre não acessar prontuários nem sessões.
+- **DF7-2. Cartão "Pergunte ao assistente" na tela inicial**, só para o psicólogo, com um
+  campo e três atalhos. A pergunta vai pelo estado da navegação, é lida uma vez e sai do
+  histórico; uma marca na memória impede o envio duplo no modo estrito do React. A tela
+  inicial nunca chama a IA sozinha.
+- **DF7-3. Menção `@` e pseudonimização** (`telas/assistente/mencoes.ts`, funções puras).
+  O campo é um textarea transparente sobre um espelho que repete o texto com as menções
+  destacadas, sem biblioteca. Ao digitar `@`, abre a lista de pacientes ativos (a busca da
+  F3), e a escolha põe `@Nome` no campo, com o nome social em destaque. No envio, cada
+  menção vira o marcador (`@P1`, `@P2`, pela ordem; o mesmo paciente repete o marcador), e
+  o mapa `mencoes` leva só os ids. **Editar dentro de uma menção, ou apagá-la com
+  Backspace, remove a menção inteira** (decisão do Erick), para o nome não ir ao serviço
+  de IA como texto. O contador conta o texto como será enviado, com os marcadores. Enter
+  envia; Shift+Enter quebra a linha. Aviso fixo sobre nomes sem `@`.
+- **DF7-4. Respostas.** Texto puro, com quebras de linha, nunca HTML nem Markdown. `P1` e
+  `@P1` viram o nome, pelo mapa que a tela montou para aquela pergunta. Os `dados`
+  aparecem conforme o campo `funcao` da resposta (acréscimo C): totais em reais, contagens,
+  horários livres por dia e a lista de cobranças pendentes com o link `/financeiro/:id` e
+  o nome social em destaque. Fora de escopo em estilo neutro. Quando a resposta traz
+  `aviso` (pergunta com menção numa função que não filtra por paciente, versão `0.21.1`
+  do backend), ele aparece num `Alert` informativo acima dos dados. Desde a `0.22.0`,
+  com o resultado filtrado por paciente, o cartão mostra "Paciente: Nome" (nome social em
+  destaque) junto do período; nas situações sem paciente, só o texto fixo do backend
+  aparece, sem dados.
+- **DF7-5. Sugestões** (`CartaoSugestao.tsx`). Aprovar (cheio), Editar (contorno, só no
+  agendamento) e Descartar (texto vermelho, separado). Aprovar sem editar envia a proposta
+  original e o token, **sem `fim`**; o diálogo de edição (paciente, a escolha de horário da
+  F3 e modalidade) só envia `fim` se a duração mudar, e sem mudança envia o mesmo corpo da
+  aprovação direta (acréscimo A). No cancelamento, a tela pede a origem, sem nada marcado;
+  pelo paciente, usa o `DialogoDecisaoCobranca` da F3, agora com `semPreSelecao` e `enviar`
+  (a decisão vai pela rota da IA). Estados: Pendente, Aprovada (com "Ver na agenda", pelo
+  estado da navegação), Aprovada com edição, Descartada, Vencida e Já decidida. Os 409 são
+  distinguidos pelo `codigo` do backend: `sugestao_vencida` mostra o `detalhe` e deixa só
+  o Descartar; `sugestao_decidida` mostra o `detalhe` e tira os botões; sem código (como o
+  horário ocupado), mostra o `detalhe`, e a sugestão continua pendente.
+- **DF7-6. Aviso ao sair com sugestão pendente ou vencida**, pelo `useBlocker`, só na
+  troca de tela. "Sair" do sistema não pergunta: a conversa some, como na inatividade.
+- **DF7-7. Espera e falhas.** Durante a pergunta, o botão fica desativado e o cartão mostra
+  "Consultando...". A camada da API não tem tempo limite, e o backend já limita cada
+  chamada ao Groq a 20 s, então nada mudou nela. No 503 (e na falha de rede), o cartão
+  mostra o `detalhe` do backend e "Tentar de novo", que reenvia o mesmo corpo. A pergunta
+  fica no cartão mesmo com erro. As chamadas da IA usam `semSairNo401` e o `comReentrada`:
+  o 401 abre o diálogo de reentrada, e a conversa continua.
+
+**Mudanças no backend (aprovadas):** a instrução de sistema pede texto simples, sem
+tabelas nem Markdown (`REGRA_TEXTO_SIMPLES`); os 409 de proposta vencida e de sugestão já
+decidida trazem `codigo`; `paciente_nome_social` vai só para a tela, nas cobranças
+pendentes e nas propostas (o teste "nada sensível vai ao Groq" procura também o nome
+social); a resposta da pergunta traz `funcao`.
+
+**Limitação conhecida:** o diálogo de reentrada da F4 diz "Entre novamente para salvar" e
+"Entrar e salvar", textos escritos para as telas clínicas; no assistente, ele repete a
+pergunta ou a aprovação.
+
+**Pontos em aberto, para decisão do Erick:** uso pela secretária, funções novas, guardar a
+conversa em qualquer lugar e limite de perguntas por usuário.

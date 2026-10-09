@@ -42,7 +42,7 @@ describe("menus", () => {
     [
       "psicóloga",
       PSICOLOGA,
-      ["Início", "Agenda", "Pacientes", "Prontuários", "Financeiro"],
+      ["Início", "Agenda", "Pacientes", "Prontuários", "Financeiro", "Assistente"],
       ["Minha conta", "Configurações", "Usuários", "Sair"],
     ],
     ["secretária", SECRETARIA, ["Início", "Agenda", "Pacientes", "Financeiro"], ["Minha conta", "Sair"]],

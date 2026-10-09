@@ -131,6 +131,7 @@ SQL_CONTAR_POR_STATUS = """
      WHERE psicologo_id = %s
        AND inicio >= %s
        AND inicio < %s
+       AND (%s::uuid IS NULL OR paciente_id = %s::uuid)
      GROUP BY status
 """
 
@@ -145,6 +146,7 @@ SQL_FALTAS_E_CANCELAMENTOS_PELO_PACIENTE = """
      WHERE a.psicologo_id = %s
        AND a.inicio >= %s
        AND a.inicio < %s
+       AND (%s::uuid IS NULL OR a.paciente_id = %s::uuid)
        AND (a.status = 'falta'
             OR (a.status = 'cancelado' AND a.origem_cancelamento = 'paciente'))
      GROUP BY 1, 2
@@ -317,17 +319,22 @@ class RepositorioAgendamento(RepositorioBase):
     # ------------------------------------------------------------------
 
     def contar_por_status(
-        self, psicologo_id: str, de: datetime, ate: datetime
+        self, psicologo_id: str, de: datetime, ate: datetime, paciente_id: str | None = None
     ) -> list[Linha]:
-        """Quantidade de agendamentos do psicólogo por status, com início em [de, ate)."""
-        return self._buscar_varios(SQL_CONTAR_POR_STATUS, (psicologo_id, de, ate))
+        """Quantidade de agendamentos do psicólogo por status, com início em [de, ate).
+        Com paciente_id, só os daquele paciente."""
+        return self._buscar_varios(
+            SQL_CONTAR_POR_STATUS, (psicologo_id, de, ate, paciente_id, paciente_id)
+        )
 
     def contar_faltas_e_cancelamentos_pelo_paciente(
-        self, psicologo_id: str, de: datetime, ate: datetime
+        self, psicologo_id: str, de: datetime, ate: datetime, paciente_id: str | None = None
     ) -> list[Linha]:
-        """Faltas e cancelamentos pelo paciente, separados entre com e sem cobrança ativa."""
+        """Faltas e cancelamentos pelo paciente, separados entre com e sem cobrança ativa.
+        Com paciente_id, só os daquele paciente."""
         return self._buscar_varios(
-            SQL_FALTAS_E_CANCELAMENTOS_PELO_PACIENTE, (psicologo_id, de, ate)
+            SQL_FALTAS_E_CANCELAMENTOS_PELO_PACIENTE,
+            (psicologo_id, de, ate, paciente_id, paciente_id),
         )
 
     def buscar_em_aberto_por_paciente_e_inicio(

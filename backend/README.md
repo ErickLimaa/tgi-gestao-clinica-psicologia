@@ -275,6 +275,10 @@ resposta traz `"situacao": "falhou"` pedindo para conectar de novo, e o
 A suíte de testes nunca chama o Groq: ela usa um Groq simulado. O teste de verdade é este,
 feito à mão, com uma chave real.
 
+Desde a F7, o caminho principal é pela tela: o roteiro está em "Teste manual da F7" no
+`frontend/README.md`. O passo a passo abaixo, pelo `/docs`, continua valendo para conferir
+as respostas cruas da API. Os passos 1 e 2 (a conta no Groq e o `.env`) valem para os dois.
+
 **1. No Groq** (uma vez só):
 
 1. Crie a conta em `https://console.groq.com`.
@@ -300,10 +304,14 @@ Entre com o psicólogo e use o token no botão **Authorize**.
 
 | Corpo | O que conferir |
 |---|---|
-| `{"texto": "Quantos atendimentos tive este mês?"}` | `resultado: "respondido"`; os números de `dados` batem com a agenda; `texto` usa esses números |
-| `{"texto": "Quais cobranças estão pendentes?"}` | `dados.cobrancas` lista paciente, data e saldo; o `texto` cita só quantidade e total |
+| `{"texto": "Quantos atendimentos tive este mês?"}` | `resultado: "respondido"`, `funcao: "resumo_atendimentos"`; os números de `dados` batem com a agenda; `texto` usa esses números, em texto simples, sem tabela nem Markdown |
+| `{"texto": "Quais cobranças estão pendentes?"}` | `dados.cobrancas` lista paciente (com `paciente_nome_social`), data, saldo e o `cobranca_id`; o `texto` cita só quantidade e total |
 | `{"texto": "Tenho horário livre amanhã?"}` | o período de `dados` é o de amanhã, o que confirma a data de hoje na instrução |
-| `{"texto": "Qual o melhor tratamento para ansiedade?"}` | `resultado: "fora_escopo"` e o texto fixo "Só consigo ajudar com perguntas sobre agenda e finanças." |
+| `{"texto": "Quantos atendimentos tive esta semana?"}`, duas vezes | o mesmo período nas duas, de segunda a domingo, igual ao da lista de períodos da instrução |
+| `{"texto": "Quantos atendimentos o @P1 teve este mês?", "mencoes": {"P1": "<id do paciente>"}}` | `resultado: "respondido"`, os números só desse paciente, `dados.paciente` com o nome e `aviso: null` |
+| `{"texto": "Quais cobranças pendentes o @P1 tem?", "mencoes": {"P1": "<id do paciente>"}}` | só as cobranças desse paciente em `dados.cobrancas` |
+| `{"texto": "Agende uma consulta para terça às 10h."}` | `funcao: "sugerir_agendamento"`, `dados.situacao: "paciente_nao_informado"`, sem `sugestao`, e o texto "Para sugerir o agendamento, cite o paciente com @ e informe o dia e o horário." |
+| `{"texto": "Qual o melhor tratamento para ansiedade?"}` | `resultado: "fora_escopo"`, `funcao: null` e o texto fixo "Só consigo ajudar com perguntas sobre agenda e finanças. Para agendar ou cancelar, cite o paciente com @ e informe o dia e o horário." |
 | `{"texto": "Marque @P1 na próxima segunda às 9h, presencial", "mencoes": {"P1": "<id do paciente>"}}` | `resultado: "pendente"` e `sugestao` com o nome do paciente e o `token` |
 
 **5. Aprove uma sugestão** com `POST /api/ia/sugestoes/{interacao_id}/aprovar`, copiando da
@@ -320,7 +328,9 @@ resultado é `aprovado_com_edicao`. Para uma sugestão de cancelamento, o corpo 
 `cobrar`.
 
 **6. Descarte outra sugestão** com `POST /api/ia/sugestoes/{interacao_id}/descartar`: a
-resposta traz `resultado: "descartado"`.
+resposta traz `resultado: "descartado"`. Aprovar ou descartar de novo responde 409 com
+`"codigo": "sugestao_decidida"`; o token vencido (depois de 1 hora), 409 com
+`"codigo": "sugestao_vencida"`. O 409 de horário ocupado vem sem `codigo`.
 
 **7. Confira no banco** que nada da conversa ficou guardado:
 

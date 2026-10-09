@@ -62,7 +62,10 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   F3.1 (ajustes da agenda), com a rota de horários livres, a `0.17.0`, e a F4
   (prontuário, sessão e sessão por inatividade), a `0.18.0`, e a F5 (financeiro), a
   `0.19.0`, e a F6 (configurações, usuários, auditoria, senha provisória e o retorno do
-  Google pela tela), a `0.20.0`.
+  Google pela tela), a `0.20.0`, e a F7 (assistente de IA no frontend), a `0.21.0`, com
+  os ajustes do teste real com o Groq (períodos, aviso e termos) na `0.21.1`, a nova
+  frase fixa de fora de escopo na `0.21.2` e o filtro por paciente nas funções da IA na
+  `0.22.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -601,6 +604,64 @@ A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/202
   `ErroNegocio`, faz `rollback` (sem ele, a dependência faria commit) e devolve o código;
   `endereco_de_retorno` monta a URL. O schema `ConexaoConcluida` saiu.
 
+### Decisões da F7 no backend (assistente de IA no frontend)
+
+- **Texto simples:** a instrução de sistema tem a regra `REGRA_TEXTO_SIMPLES`, em
+  `ia/funcoes.py` ("Responda em texto simples e curto, sem tabelas, títulos, negrito, listas
+  com marcadores nem outra marcação de Markdown."). A tela mostra a resposta como texto puro
+  de qualquer forma.
+- **Código nos 409 da aprovação:** proposta vencida traz `"codigo": "sugestao_vencida"`
+  (`token.py`); sugestão já decidida, `"codigo": "sugestao_decidida"` (`ia/servico.py`).
+  Os outros 409, como o horário ocupado, vêm só com o `detalhe`, e a sugestão continua
+  pendente.
+- **Nome social só para a tela:** `paciente_nome_social` entra no `para_tela` de
+  `cobrancas_pendentes` e nas propostas de `sugerir_agendamento` e `sugerir_cancelamento`,
+  nunca no que vai ao modelo nem no token. O teste "nada sensível vai ao Groq" procura
+  também o nome social.
+- **`funcao` na resposta** de `POST /api/ia/perguntas`: o mesmo valor gravado em
+  `funcao_chamada`, ou `null`. A tela escolhe como mostrar os `dados` por ele.
+- **Ajustes do teste real (0.21.1):**
+  - **Períodos já calculados:** `periodos_de_referencia(dia)`, em `app/tempo.py`, função
+    pura, devolve hoje, esta semana, semana passada, semana que vem (segunda a domingo),
+    este mês e mês passado. A instrução de sistema lista esses períodos, calculados com
+    `hoje()` a cada pergunta, e pede ao modelo que use exatamente essas datas
+    (`REGRA_PERIODOS`). Antes, a mesma "esta semana" saía com datas diferentes.
+  - **Aviso de resultado de todos os atendimentos:** o campo `aviso`, só para a tela, com
+    "Este resultado considera todos os seus atendimentos, não só o paciente citado.".
+    Desde a 0.22.0, aparece só quando a pergunta tem menção e uma função filtrável foi
+    chamada sem o parâmetro `paciente` (o modelo esqueceu). A regra antiga, que dizia ao
+    modelo que as funções não filtravam por paciente, saiu: com ela, o modelo deixava de
+    chamar função.
+  - **Sem termo técnico:** a instrução proíbe a palavra "marcador", exemplos como @P1 e
+    marcadores inventados; se faltar o paciente, o modelo pede para "citar o paciente com
+    @" (`REGRA_SEM_TERMO_TECNICO`). Quando a pergunta cita um paciente, o modelo continua
+    se referindo a ele pelo marcador, que a tela troca pelo nome.
+- **Frase fixa de fora de escopo (0.21.2):** sem função chamada, o texto do modelo
+  continua descartado, e a resposta é "Só consigo ajudar com perguntas sobre agenda e
+  finanças. Para agendar ou cancelar, cite o paciente com @ e informe o dia e o horário."
+  (`RESPOSTA_FORA_DE_ESCOPO`). A segunda parte orienta quem pede um agendamento sem citar
+  o paciente: no teste real, o modelo pedia o paciente sem chamar função, e a frase antiga
+  confundia.
+- **Filtro por paciente (0.22.0, trazido da F8):** `resumo_atendimentos`,
+  `resumo_financeiro`, `faltas_no_periodo` e `cobrancas_pendentes`
+  (`FUNCOES_COM_FILTRO_DE_PACIENTE`) ganham o parâmetro opcional `paciente`, o marcador
+  (P1), trocado pelo id como nas sugestões. As consultas dos repositórios recebem
+  `paciente_id` opcional (`%s::uuid IS NULL OR paciente_id = %s::uuid`) e continuam
+  filtrando pelo psicólogo logado. O modelo recebe só os mesmos números; a tela recebe
+  também `paciente` (`id`, `nome_completo` e `nome_social`) e mostra o nome junto do
+  período. A instrução diz que o paciente citado vai no parâmetro
+  (`REGRA_PACIENTE_NO_PARAMETRO`) e que pedido de agendamento ou cancelamento sempre chama
+  a sugestão, mesmo sem paciente (`REGRA_SUGESTAO_SEMPRE`).
+- **Textos fixos sem a segunda chamada ao Groq (0.22.0):** em `sugerir_agendamento` e
+  `sugerir_cancelamento`, o `paciente` passou a ser opcional. Sem ele, nada é sugerido, a
+  situação é `paciente_nao_informado` e o texto é do backend ("Para sugerir o agendamento,
+  cite o paciente com @ e informe o dia e o horário." ou "Para sugerir o cancelamento,
+  cite o paciente com @ e informe o dia e o horário do atendimento."). Marcador fora do
+  mapa, nas seis funções que recebem paciente, dá `paciente_nao_identificado` e "Não
+  encontrei o paciente citado. Digite @ e escolha o paciente na lista.". Nos dois casos,
+  o modelo não é chamado de novo, e o registro fica `consulta_gestao` / `respondido`, com
+  a função preenchida.
+
 ### Decisões da F3 no backend (agenda no frontend)
 
 - **DF3-6.** Só a listagem de agendamentos traz o nome do paciente
@@ -745,6 +806,22 @@ tela no menu do nome (`itensDoMenuUsuario`). A auditoria consulta só por ação
 porque cada consulta grava `visualizar` (DF6-5). Na tela Usuários, o acesso administrativo
 fica marcado e travado para psicólogo e administrador; quem não é do perfil administrador
 não vê esse perfil entre as opções nem as ações nas linhas de administradores.
+
+**Assistente (F7):** `/assistente`, no menu da esquerda depois de Financeiro, só para o
+perfil psicólogo, e o cartão "Pergunte ao assistente" na tela inicial, que nunca chama a IA
+sozinho (a pergunta vai pelo estado da navegação). **A conversa vive só no estado da
+tela**: nada vai para o armazenamento, o endereço ou o console, e sair da tela ou do
+sistema (inclusive por inatividade) a apaga. **Pseudonimização** em
+`telas/assistente/mencoes.ts`: o campo mostra `@Nome` (nome social em destaque), e o envio
+leva `@P1` e o mapa `mencoes` só com ids; editar dentro de uma menção, ou apagá-la com
+Backspace, remove a menção inteira. A resposta é texto puro, com `P1` trocado pelo nome;
+os `dados` aparecem pelo campo `funcao`, e o `aviso`, quando vem, aparece acima deles.
+Aprovar sem editar nunca envia `fim`; o diálogo
+de edição só envia `fim` se a duração mudar. O cancelamento reaproveita o
+`DialogoDecisaoCobranca` (`semPreSelecao` e `enviar`), sem nada marcado. Os 409 são
+tratados pelo `codigo` (`tipoDoConflito`, em `api/ia.ts`). As chamadas da IA usam
+`semSairNo401` e o `comReentrada`: o 401 abre a reentrada, e a conversa continua. Sair da
+tela com sugestão pendente pede confirmação (`useBlocker`).
 
 **Tela de retorno depois do login:** só na memória do `ContextoAuth`. Guardada na sessão
 expirada e na saída por inatividade, com o id do usuário, e usada só se o login seguinte

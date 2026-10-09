@@ -30,7 +30,9 @@ from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.configuracao.repositorio import RepositorioHorarioAtendimento
 from app.modulos.financeiro.repositorio import RepositorioCobranca
 from app.modulos.ia.funcoes import (
+    AVISO_SEM_FILTRO_DE_PACIENTE,
     DESCRICAO_DAS_FUNCOES,
+    FUNCOES_COM_FILTRO_DE_PACIENTE,
     Contexto,
     executar,
     instrucao_de_sistema,
@@ -51,7 +53,12 @@ from app.tempo import hoje
 
 ENTIDADE = "interacao_ia"
 
-RESPOSTA_FORA_DE_ESCOPO = "Só consigo ajudar com perguntas sobre agenda e finanças."
+# Sem função, o texto do modelo é descartado e vai esta frase fixa. A segunda
+# parte orienta quem pediu um agendamento sem citar o paciente (teste real, 0.21.2).
+RESPOSTA_FORA_DE_ESCOPO = (
+    "Só consigo ajudar com perguntas sobre agenda e finanças. Para agendar ou cancelar, "
+    "cite o paciente com @ e informe o dia e o horário."
+)
 
 MENSAGEM_NAO_CONFIGURADO = "O assistente de IA não está configurado neste servidor."
 MENSAGEM_SO_PSICOLOGO = "Só o psicólogo pode usar o assistente de IA."
@@ -59,6 +66,9 @@ MENSAGEM_PACIENTE_MENCIONADO = "Um dos pacientes mencionados não foi encontrado
 MENSAGEM_SUGESTAO_NAO_ENCONTRADA = "Sugestão não encontrada."
 MENSAGEM_SUGESTAO_DE_OUTRO = "Só quem pediu a sugestão pode aprová-la ou descartá-la."
 MENSAGEM_NAO_PENDENTE = "Esta sugestão não está mais pendente."
+# Código do 409 da sugestão já decidida (F7): a tela tira os botões. O 409 sem
+# código, como o horário ocupado, mantém a sugestão pendente.
+CODIGO_SUGESTAO_DECIDIDA = "sugestao_decidida"
 MENSAGEM_TIPO_DIFERENTE = "A aprovação não corresponde ao tipo da sugestão."
 
 
@@ -141,7 +151,7 @@ class ServicoAssistente(ServicoBase):
                 usuario, solicitado_em, tipo_uso="consulta_gestao", resultado="fora_escopo",
                 funcao_chamada=None, tokens=tokens,
             )
-            return _resposta(interacao, RESPOSTA_FORA_DE_ESCOPO)
+            return _resposta(interacao, RESPOSTA_FORA_DE_ESCOPO, funcao=None)
         if len(primeira.chamadas) > 1:
             raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
 
@@ -159,6 +169,17 @@ class ServicoAssistente(ServicoBase):
             pacientes=self.pacientes,
         ))
         self.efetivar()
+
+        # Sem paciente informado ou identificado, o texto é fixo, do backend: o
+        # modelo não é chamado de novo, e nada é sugerido (0.22.0).
+        if resultado.texto_fixo is not None:
+            interacao = self._registrar(
+                usuario, solicitado_em, tipo_uso="consulta_gestao", resultado="respondido",
+                funcao_chamada=chamada.nome, tokens=tokens,
+            )
+            return _resposta(
+                interacao, resultado.texto_fixo, resultado.para_tela, funcao=chamada.nome
+            )
 
         mensagens += [
             mensagem_da_chamada(chamada, primeira.texto),
@@ -188,7 +209,20 @@ class ServicoAssistente(ServicoBase):
                 "token": token,
                 "expira_em": expira_em,
             }
-        return _resposta(interacao, segunda.texto.strip(), resultado.para_tela, sugestao)
+        # Com menção na pergunta e a função chamada sem o parâmetro paciente (o
+        # modelo esqueceu), o aviso vai só para a tela: o resultado é de todos os
+        # atendimentos, e não do paciente citado.
+        aviso = (
+            AVISO_SEM_FILTRO_DE_PACIENTE
+            if mencoes
+            and chamada.nome in FUNCOES_COM_FILTRO_DE_PACIENTE
+            and not resultado.com_paciente
+            else None
+        )
+        return _resposta(
+            interacao, segunda.texto.strip(), resultado.para_tela, sugestao,
+            funcao=chamada.nome, aviso=aviso,
+        )
 
     def _registrar(
         self,
@@ -242,7 +276,7 @@ class ServicoAssistente(ServicoBase):
         """Grava a decisão e a auditoria. Na aprovação, depois da ação na agenda."""
         decidida = self.interacoes.registrar_decisao(interacao_id, resultado)
         if decidida is None:
-            raise Conflito(MENSAGEM_NAO_PENDENTE)
+            raise Conflito(MENSAGEM_NAO_PENDENTE, extras={"codigo": CODIGO_SUGESTAO_DECIDIDA})
         self.registrar_auditoria("editar", ENTIDADE, interacao_id, origem="interface")
         return decidida
 
@@ -260,7 +294,7 @@ class ServicoAssistente(ServicoBase):
         if str(interacao["usuario_id"]) != usuario.id:
             raise AcessoNegado(MENSAGEM_SUGESTAO_DE_OUTRO)
         if interacao["resultado"] != "pendente":
-            raise Conflito(MENSAGEM_NAO_PENDENTE)
+            raise Conflito(MENSAGEM_NAO_PENDENTE, extras={"codigo": CODIGO_SUGESTAO_DECIDIDA})
         return interacao
 
     # ------------------------------------------------------------------
@@ -306,10 +340,17 @@ def _resposta(
     texto: str,
     dados: dict | None = None,
     sugestao: dict | None = None,
+    *,
+    funcao: str | None,
+    aviso: str | None = None,
 ) -> dict:
+    """A função vai na resposta (F7) para a tela escolher como mostrar os dados.
+    É o mesmo valor gravado em funcao_chamada. O aviso também é só para a tela."""
     return {
         "interacao_id": interacao["id"],
         "resultado": interacao["resultado"],
+        "funcao": funcao,
+        "aviso": aviso,
         "texto": texto,
         "dados": dados,
         "sugestao": sugestao,
