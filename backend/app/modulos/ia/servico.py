@@ -45,6 +45,7 @@ from app.modulos.ia.groq import (
     mensagem_da_chamada,
     mensagem_do_resultado,
 )
+from app.modulos.ia.nomes import cita_nome_sem_mencao
 from app.modulos.ia.repositorio import RepositorioInteracaoIa
 from app.modulos.ia.schemas import AprovacaoAgendamento, AprovacaoCancelamento, PerguntaCriar
 from app.modulos.pacientes.repositorio import RepositorioPaciente
@@ -63,6 +64,7 @@ RESPOSTA_FORA_DE_ESCOPO = (
 MENSAGEM_NAO_CONFIGURADO = "O assistente de IA não está configurado neste servidor."
 MENSAGEM_SO_PSICOLOGO = "Só o psicólogo pode usar o assistente de IA."
 MENSAGEM_PACIENTE_MENCIONADO = "Um dos pacientes mencionados não foi encontrado."
+MENSAGEM_NOME_SEM_MENCAO = "Use @ para citar o paciente. A pergunta não foi enviada ao serviço de IA."
 MENSAGEM_SUGESTAO_NAO_ENCONTRADA = "Sugestão não encontrada."
 MENSAGEM_SUGESTAO_DE_OUTRO = "Só quem pediu a sugestão pode aprová-la ou descartá-la."
 MENSAGEM_NAO_PENDENTE = "Esta sugestão não está mais pendente."
@@ -114,6 +116,19 @@ class ServicoAssistente(ServicoBase):
         for paciente_id in mencoes.values():
             if self.pacientes.buscar_por_id(paciente_id) is None:
                 raise RegraViolada(MENSAGEM_PACIENTE_MENCIONADO)
+        # DF8-9: nome de paciente digitado sem @ não vai ao modelo. A recusa vem
+        # antes de qualquer gravação e de qualquer chamada ao Groq, e o nome achado
+        # não vai para o log.
+        nomes = [
+            nome
+            for linha in self.pacientes.listar_nomes()
+            for nome in (linha["nome_completo"], linha["nome_social"])
+        ]
+        if cita_nome_sem_mencao(dados.texto, nomes):
+            raise RegraViolada(
+                MENSAGEM_NOME_SEM_MENCAO,
+                {"erros": [{"campo": "texto", "mensagem": MENSAGEM_NOME_SEM_MENCAO}]},
+            )
         self.efetivar()
 
         tokens = _Tokens()

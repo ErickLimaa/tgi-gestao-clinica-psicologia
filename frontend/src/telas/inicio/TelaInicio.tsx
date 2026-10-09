@@ -37,7 +37,6 @@ import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import type { AgendamentoListado, Psicologo, Usuario } from "../../api/tipos";
 import { listarPsicologos } from "../../api/usuarios";
 import { useAuth } from "../../auth/ContextoAuth";
-import { ROTULO_PERFIL } from "../../auth/permissoes";
 import { formatarDataHora, formatarHora, hojeNaClinica } from "../../utilitarios/datas";
 import { formatarDinheiro, somarValores } from "../../utilitarios/dinheiro";
 import { doRelogio, somarMinutos } from "../../utilitarios/relogio";
@@ -289,14 +288,11 @@ export function TelaInicio() {
   }
   return (
     <>
-      <Typography variant="h4" component="h1" gutterBottom>
+      {/* DF8-8: sem a frase "Você entrou como...". */}
+      <Typography variant="h4" component="h1" sx={{ mb: 3 }}>
         Olá, {usuario.nome}.
       </Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>
-        Você entrou como {ROTULO_PERFIL[usuario.perfil]}
-        {usuario.acesso_administrativo ? ", com acesso administrativo" : ""}.
-      </Typography>
-      <Stack spacing={3} sx={{ maxWidth: 1000 }}>
+      <Stack spacing={3}>
         {usuario.perfil === "psicologo" && <AvisoSemGrade psicologoId={usuario.id} />}
         {usuario.perfil === "psicologo" && <CartaoAssistente />}
         <AtendimentosDeHoje usuario={usuario} />

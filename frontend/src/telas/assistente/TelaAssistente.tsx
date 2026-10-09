@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useBlocker, useLocation, useNavigate } from "react-router";
-import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Typography } from "@mui/material";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { perguntarAoAssistente } from "../../api/ia";
@@ -29,6 +29,17 @@ import { montarEnvio, trocarMarcadores } from "./mencoes";
 
 export const TEXTO_DO_TOPO = "O assistente responde sobre agenda e finanças. Ele não acessa prontuários nem sessões.";
 export const PERGUNTA_SAIR_COM_SUGESTAO = "Há sugestões sem decisão. Se sair, elas não aparecerão mais.";
+
+/** Perguntas de exemplo da conversa vazia (DF8-12): clicar envia, como os atalhos da tela inicial. */
+export const EXEMPLOS_DE_PERGUNTA = [
+  "Quais são meus horários livres nesta semana?",
+  "Quantos atendimentos realizei este mês?",
+  "Quais cobranças estão pendentes?",
+  "Quantas faltas tive no mês passado?",
+];
+
+/** Largura de leitura da conversa e do campo (DF8-1). */
+const LARGURA_DA_CONVERSA = 900;
 
 /** Estado da navegação vindo da tela inicial: só a pergunta, nunca pelo endereço. */
 export interface EstadoAssistente {
@@ -163,6 +174,8 @@ export function TelaAssistente() {
   const navegar = useNavigate();
   const [campo, setCampo] = useState<ValorDoCampo>(CAMPO_VAZIO);
   const [conversa, setConversa] = useState<ItemDaConversa[]>([]);
+  // Recusa do backend no campo (DF8-9): a pergunta não sai da tela.
+  const [erroDoCampo, setErroDoCampo] = useState<string | null>(null);
   const proximaChave = useRef(1);
   const fim = useRef<HTMLDivElement>(null);
   const perguntaDaInicialLida = useRef(false);
@@ -175,7 +188,7 @@ export function TelaAssistente() {
     setConversa((atual) => atual.map((item) => (item.chave === chave ? { ...item, ...mudanca } : item)));
   }
 
-  async function consultar(chave: number, envio: Envio) {
+  async function consultar(chave: number, envio: Envio, origem?: ValorDoCampo) {
     mudarItem(chave, { situacao: "consultando", erro: undefined });
     try {
       const resposta = await comReentrada(() =>
@@ -187,17 +200,27 @@ export function TelaAssistente() {
         decisao: resposta.sugestao ? { estado: "pendente" } : undefined,
       });
     } catch (falha) {
+      const doCampo = falha instanceof ErroApi && falha.status === 422 ? falha.mensagemDoCampo("texto") : undefined;
+      if (doCampo && origem) {
+        // Recusada no campo, como o nome sem @: a pergunta sai da conversa e
+        // volta para o campo, se ele ainda estiver vazio, com a mensagem abaixo.
+        setConversa((atual) => atual.filter((item) => item.chave !== chave));
+        setCampo((atual) => (atual.texto === "" ? origem : atual));
+        setErroDoCampo(falha instanceof ErroApi ? falha.detalhe : doCampo);
+        return;
+      }
       mudarItem(chave, { situacao: "erro", erro: falha instanceof ErroApi ? falha : new ErroApi(0, MENSAGEM_GENERICA) });
     }
   }
 
-  function enviar(exibido: string, envio: Envio) {
+  function enviar(exibido: string, envio: Envio, origem: ValorDoCampo) {
     if (!envio.texto || consultando) {
       return;
     }
+    setErroDoCampo(null);
     const chave = proximaChave.current++;
     setConversa((atual) => [...atual, { chave, exibido: exibido.trim(), envio, situacao: "consultando" }]);
-    void consultar(chave, envio);
+    void consultar(chave, envio, origem);
   }
 
   function enviarDoCampo() {
@@ -205,8 +228,17 @@ export function TelaAssistente() {
     if (!envio.texto) {
       return;
     }
-    enviar(campo.texto, envio);
+    enviar(campo.texto, envio, campo);
     setCampo(CAMPO_VAZIO);
+  }
+
+  function enviarTexto(texto: string) {
+    enviar(texto, montarEnvio(texto, []), { texto, mencoes: [] });
+  }
+
+  function mudarCampo(valor: ValorDoCampo) {
+    setCampo(valor);
+    setErroDoCampo(null);
   }
 
   // A pergunta da tela inicial: lida uma vez e retirada do histórico.
@@ -217,7 +249,7 @@ export function TelaAssistente() {
     }
     perguntaDaInicialLida.current = true;
     navegar(local.pathname, { replace: true, state: null });
-    enviar(estado.pergunta, montarEnvio(estado.pergunta, []));
+    enviarTexto(estado.pergunta);
     // Só na abertura da tela.
   }, []);
 
@@ -227,7 +259,15 @@ export function TelaAssistente() {
   }, [conversa]);
 
   return (
-    <Box sx={{ maxWidth: 1200, display: "flex", flexDirection: "column", minHeight: "calc(100vh - 112px)" }}>
+    <Box
+      sx={{
+        maxWidth: LARGURA_DA_CONVERSA,
+        mx: "auto",
+        display: "flex",
+        flexDirection: "column",
+        minHeight: "calc(100vh - 112px)",
+      }}
+    >
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 2, flexWrap: "wrap", mb: 2 }}>
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h4" component="h1">
@@ -236,7 +276,7 @@ export function TelaAssistente() {
           <Typography color="text.secondary">{TEXTO_DO_TOPO}</Typography>
         </Box>
         {conversa.length > 0 && (
-          <Button color="error" onClick={() => setConversa([])} disabled={consultando}>
+          <Button variant="outlined" onClick={() => setConversa([])} disabled={consultando}>
             Limpar conversa
           </Button>
         )}
@@ -244,9 +284,16 @@ export function TelaAssistente() {
 
       <Stack spacing={2.5} sx={{ flexGrow: 1, pb: 2 }} aria-label="Conversa">
         {conversa.length === 0 && (
-          <Typography color="text.secondary">
-            Pergunte, por exemplo, quais são os seus horários livres nesta semana ou quais cobranças estão pendentes.
-          </Typography>
+          <Box role="group" aria-label="Exemplos de perguntas">
+            <Typography color="text.secondary" sx={{ mb: 1 }}>
+              Experimente perguntar:
+            </Typography>
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+              {EXEMPLOS_DE_PERGUNTA.map((exemplo) => (
+                <Chip key={exemplo} label={exemplo} variant="outlined" clickable onClick={() => enviarTexto(exemplo)} />
+              ))}
+            </Box>
+          </Box>
         )}
         {conversa.map((item) => (
           <CartaoConversa
@@ -265,7 +312,13 @@ export function TelaAssistente() {
         variant="outlined"
         sx={{ position: "sticky", bottom: 0, p: 2, mt: "auto", zIndex: 1, boxShadow: "0 -4px 12px rgba(16,29,43,0.06)" }}
       >
-        <CampoPergunta valor={campo} aoMudar={setCampo} aoEnviar={enviarDoCampo} enviando={consultando} />
+        <CampoPergunta
+          valor={campo}
+          aoMudar={mudarCampo}
+          aoEnviar={enviarDoCampo}
+          enviando={consultando}
+          erro={erroDoCampo}
+        />
       </Paper>
 
       <AvisoDeSaida pendente={comSugestaoPendente} />

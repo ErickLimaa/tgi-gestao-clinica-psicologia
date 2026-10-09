@@ -1,30 +1,73 @@
 # Sugestões de melhoria
 
-Lista de ajustes para uma etapa curta antes da Etapa 12. Cada item com quem
-sugeriu e quando.
+Cada item com quem sugeriu e quando. Os itens 1 a 5 foram feitos na F4. Dos itens 6
+a 21, a F8 fez todos menos o 14 (tamanho do texto, à espera do teste manual) e o 16
+(bateria de avaliação, depois da Etapa 12); o 21 foi feito na F7.
 
-**Os cinco itens de "Visual e uso" e "Telas" foram feitos na F4 (07/10/2026),
-pela DF4-5.** A tela inicial (item 4) estava prevista para depois da F6, e a DF4-5
-a trouxe para a F4; as pendências financeiras dela entram depois da F5.
+## Feitos
 
-## Visual e uso
+1. Mensagens que somem sozinhas (Snackbar de 4 s).
+2. Texto maior nos cartões da agenda.
+3. Detalhes ao passar o mouse na agenda.
+4. Tela inicial com o resumo do dia.
+5. Atalho para o paciente no detalhe do agendamento.
 
-1. **[Feito na F4] Mensagens que somem sozinhas** (Claude, 07/10/2026). Sucesso como
-   mensagem pequena no canto (Snackbar do MUI), sumindo em cerca de 5 s, em todo
-   o sistema. Erros continuam fixos.
-2. **[Feito na F4] Texto maior nos cartões da agenda** (Claude, 07/10/2026). Nome e horário
-   maiores, sem perder o atendimento de 30 minutos.
-3. **[Feito na F4] Detalhes ao passar o mouse na agenda** (Claude, 07/10/2026). Balão com
-   nome completo, horário, modalidade e status.
+## Etapa F8: ajustes visuais e do assistente (aprovada pelo Erick em 09/10/2026, feita na versão 0.23.0)
 
-## Telas
+Levantados no vídeo de navegação do sistema (Claude, 08/10/2026):
 
-4. **[Feito na F4] Tela inicial com o resumo do dia** (Claude, 07/10/2026; Erick decidiu
-   deixar para depois que as outras telas existirem). Próximos atendimentos de
-   hoje e, para o psicólogo, atendimentos realizados sem sessão registrada.
-   Fazer depois da F6, só com rotas que já existem.
-5. **[Feito na F4] Atalho para o paciente no detalhe do agendamento** (Claude, 07/10/2026).
-   Entra na F4, junto com o botão "Registrar sessão".
+6. **Largura das páginas.** Início, Minha conta, Configurações, detalhe do
+   paciente, Novo paciente, Prontuário e Sessão usam uma coluna estreita e
+   deixam metade da tela vazia. Conteúdo até cerca de 1200 px, formulários em
+   duas colunas; no Prontuário, campos clínicos à esquerda e Sessões e
+   Encerramentos à direita. **Centralizar o conteúdo na página** (Erick,
+   09/10/2026): hoje tudo fica encostado à esquerda, inclusive na tela inicial
+   e no assistente. **Feito na F8.**
+7. **Diálogo do agendamento.** Sete botões em estilos misturados. Visíveis só
+   Confirmar e Realizado (principais), Editar e Fechar; Falta e os dois
+   cancelamentos num menu "Mais ações". **Feito na F8.**
+8. **Preenchimento automático do navegador** no cadastro do paciente sugere
+   dados pessoais de quem usa o computador. Desligar nos campos do paciente
+   (LGPD). **Feito na F8.** A confirmação no Chrome fica para o teste manual.
+9. **Aviso de menor de idade duplicado** (vermelho e azul, mesmo texto). **Feito na F8.**
+10. **Telefone sem formatação** na lista de pacientes. **Feito na F8.** Também no detalhe.
+11. **Padrão de botões:** principal cheio, secundário com contorno, destrutivo
+    em texto vermelho e separado. "Encerrar" do prontuário sai do topo, ao
+    lado do status, para uma área separada. **Feito na F8.**
+12. **Usuários:** ações como ícones ou menu por linha; a coluna "Acesso
+    administrativo" vira uma etiqueta só para a secretária com acesso. **Feito na F8.**
+13. **Início:** retirar "Você entrou como Psicólogo, com acesso
+    administrativo". **Feito na F8.**
+14. **Tamanho do texto** em tabelas e rótulos, decidido depois de conferir numa
+    tela de 1920 px. **Pendente:** depende do teste manual do Erick.
+15. **Diálogo de reentrada** com texto conforme a tela ("Entrar e continuar"
+    no assistente, "Entrar e salvar" nas telas clínicas). **Feito na F8.**
+
+Assistente de IA (Claude, 09/10/2026):
+
+16. **Bateria de avaliação:** cerca de 20 perguntas fixas (consultas
+    conferidas com o banco, fora de escopo, tentativas de forçar a IA,
+    sugestões aprovadas e descartadas), com o resultado de cada uma para a
+    seção 3.4 do artigo. Não muda código. Incluir "quantos atendimentos tive
+    esta semana?": no teste real, a IA contou cancelados e agendados futuros
+    como atendimentos (o certo seria "3 realizados, de 10 agendados"). Incluir
+    também "quantos cancelamentos teve esse mês?": a IA usou
+    `faltas_no_periodo`, que só conta cancelamentos pelo paciente, e respondeu
+    "0" com 4 cancelados pelo profissional na agenda. **Pendente:** depois da
+    Etapa 12. Os dois problemas do teste real foram tratados na instrução de
+    sistema na F8 (DF8-10).
+17. **Bloquear nome digitado sem `@`:** o backend compara a pergunta com nome
+    e sobrenome dos pacientes ativos antes de chamar o Groq e recusa com "Use @
+    para citar o paciente". A limitação conhecida vira proteção. **Feito na F8.** A
+    comparação usa ativos e inativos e duas palavras seguidas do nome (DF8-9);
+    nome social de uma palavra só não é bloqueado (limitação conhecida).
+18. **Botão "Agendar" nos horários livres** devolvidos pela IA, abrindo o Novo
+    agendamento já preenchido. **Feito na F8.**
+19. **Exemplos de perguntas** clicáveis na conversa vazia. **Feito na F8.**
+20. **"Limpar conversa" como botão** (Erick, 09/10/2026), em vez de texto
+    vermelho solto no canto. **Feito na F8.**
+21. **Filtro opcional por paciente** nas funções da IA: feito na F7
+    (backend 0.22.0), depois do teste real.
 
 ## Trabalhos futuros (não entram no TCC)
 
@@ -34,6 +77,12 @@ a trouxe para a F4; as pendências financeiras dela entram depois da F5.
 - Redimensionar o evento pela borda.
 - Eliminação ou anonimização de pacientes inativos depois do prazo de guarda.
 - Vínculo entre secretária e psicólogo, para clínicas com vários psicólogos.
+- Relatório mensal de pagamentos para facilitar a emissão de recibos no
+  Receita Saúde (o recibo oficial continua sendo emitido no sistema da Receita).
+- Assistente: função "próximos atendimentos"; limite de perguntas por usuário
+  por dia; perguntas de seguimento ("e cancelamentos?") com a anterior só na
+  memória da tela (muda a D-E11-4);
+  modelo rodando no próprio servidor.
 
 ## Retorno das pessoas que testarem
 

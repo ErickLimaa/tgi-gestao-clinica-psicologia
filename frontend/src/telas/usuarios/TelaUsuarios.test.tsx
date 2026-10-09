@@ -33,6 +33,12 @@ function abrir(rotas: Rotas = {}, usuario: Usuario = ADMIN) {
   return api;
 }
 
+/** DF8-7: as ações de cada linha ficam num menu com ícone. */
+function acaoDaLinha(nome: string, acao: string) {
+  fireEvent.click(screen.getByRole("button", { name: `Ações de ${nome}` }));
+  fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: acao }));
+}
+
 const tabela = () => screen.findByRole("table", { name: "Usuários" });
 /** A linha da tabela (o nome do logado aparece também na barra do topo). */
 const linhaDe = (nome: string) =>
@@ -53,10 +59,38 @@ describe("usuários", () => {
     expect(within(linhaDe("Nina Nova")).getByText("Senha provisória")).toBeTruthy();
     expect(within(linhaDe("Paula Psicóloga")).queryByText("Senha provisória")).toBeNull();
     expect(within(linhaDe("Paula Psicóloga")).getByText("Psicólogo")).toBeTruthy();
-    expect(within(linhaDe("Ana Admin")).getByText("Sim")).toBeTruthy();
     expect(within(linhaDe("Ana Admin")).getByText(/\(você\)/)).toBeTruthy();
+    // DF8-7: a coluna "Acesso administrativo" saiu; psicólogo e administrador não têm etiqueta
+    expect(screen.queryByRole("columnheader", { name: "Acesso administrativo" })).toBeNull();
+    expect(within(linhaDe("Ana Admin")).queryByText("Acesso administrativo")).toBeNull();
+    expect(within(linhaDe("Paula Psicóloga")).queryByText("Acesso administrativo")).toBeNull();
     // Abre com os ativos
     expect(chamadas(api)).toEqual(["GET /api/usuarios?ativo=true"]);
+  });
+
+  it("só a secretária com acesso administrativo ganha a etiqueta ao lado do perfil", async () => {
+    const comAcesso = usuarioDeTeste({
+      id: "00000000-0000-0000-0000-000000000010",
+      nome: "Sônia Secretária",
+      email: "sonia@clinica.com",
+      perfil: "secretaria",
+      acesso_administrativo: true,
+    });
+    abrir({ "GET /api/usuarios": respostaJson(200, [ADMIN, SECRETARIA, comAcesso]) });
+    await tabela();
+
+    expect(within(linhaDe("Sônia Secretária")).getByText("Acesso administrativo")).toBeTruthy();
+    expect(within(linhaDe(SECRETARIA.nome)).queryByText("Acesso administrativo")).toBeNull();
+  });
+
+  it("as ações de cada linha ficam num menu com ícone", async () => {
+    abrir();
+    await tabela();
+
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${SECRETARIA.nome}` }));
+    const itens = within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
+
+    expect(itens).toEqual(["Editar", "Redefinir senha", "Desativar"]);
   });
 
   it("os filtros de situação e perfil chegam à API", async () => {
@@ -107,10 +141,8 @@ describe("usuários", () => {
     await tabela();
 
     const linhaAdmin = within(linhaDe(ADMIN.nome));
-    expect(linhaAdmin.queryByRole("button", { name: `Editar ${ADMIN.nome}` })).toBeNull();
-    expect(linhaAdmin.queryByRole("button", { name: `Desativar ${ADMIN.nome}` })).toBeNull();
-    expect(linhaAdmin.queryByRole("button", { name: `Redefinir a senha de ${ADMIN.nome}` })).toBeNull();
-    expect(screen.getByRole("button", { name: `Editar ${SECRETARIA.nome}` })).toBeTruthy();
+    expect(linhaAdmin.queryByRole("button", { name: `Ações de ${ADMIN.nome}` })).toBeNull();
+    expect(screen.getByRole("button", { name: `Ações de ${SECRETARIA.nome}` })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Novo usuário" }));
     const dialogo = await screen.findByRole("dialog", { name: "Novo usuário" });
@@ -127,7 +159,7 @@ describe("usuários", () => {
       }),
     });
     await tabela();
-    fireEvent.click(screen.getByRole("button", { name: `Desativar ${NOVA.nome}` }));
+    acaoDaLinha(NOVA.nome, "Desativar");
     const confirmacao = await screen.findByRole("dialog", { name: "Desativar usuário" });
     fireEvent.click(within(confirmacao).getByRole("button", { name: "Desativar" }));
 
@@ -188,7 +220,7 @@ describe("usuários", () => {
       [`PATCH /api/usuarios/${SECRETARIA.id}`]: respostaJson(200, { ...SECRETARIA, nome: "Sara Souza" }),
     });
     await tabela();
-    fireEvent.click(screen.getByRole("button", { name: `Editar ${SECRETARIA.nome}` }));
+    acaoDaLinha(SECRETARIA.nome, "Editar");
     const dialogo = await screen.findByRole("dialog", { name: "Editar usuário" });
 
     expect(within(dialogo).queryByLabelText("Senha provisória")).toBeNull();
@@ -212,7 +244,7 @@ describe("usuários", () => {
     });
     await tabela();
 
-    fireEvent.click(screen.getByRole("button", { name: `Desativar ${SECRETARIA.nome}` }));
+    acaoDaLinha(SECRETARIA.nome, "Desativar");
     const confirmacao = await screen.findByRole("dialog", { name: "Desativar usuário" });
     expect(chamadas(api)).not.toContain(`POST /api/usuarios/${SECRETARIA.id}/desativar`);
     fireEvent.click(within(confirmacao).getByRole("button", { name: "Desativar" }));
@@ -229,7 +261,7 @@ describe("usuários", () => {
     });
     await tabela();
 
-    fireEvent.click(screen.getByRole("button", { name: `Desativar ${ADMIN.nome}` }));
+    acaoDaLinha(ADMIN.nome, "Desativar");
     const confirmacao = await screen.findByRole("dialog", { name: "Desativar usuário" });
     fireEvent.click(within(confirmacao).getByRole("button", { name: "Desativar" }));
 
@@ -244,7 +276,7 @@ describe("usuários", () => {
       [`GET /api/usuarios/${ADMIN.id}`]: respostaJson(200, ADMIN),
     });
     await tabela();
-    fireEvent.click(screen.getByRole("button", { name: `Editar ${ADMIN.nome}` }));
+    acaoDaLinha(ADMIN.nome, "Editar");
     const dialogo = await screen.findByRole("dialog", { name: "Editar usuário" });
     escolherOpcao("Perfil", "Secretária", dialogo);
     fireEvent.click(within(dialogo).getByLabelText("Acesso administrativo"));
@@ -258,7 +290,7 @@ describe("usuários", () => {
       [`POST /api/usuarios/${SECRETARIA.id}/senha`]: new Response(null, { status: 204 }),
     });
     await tabela();
-    fireEvent.click(screen.getByRole("button", { name: `Redefinir a senha de ${SECRETARIA.nome}` }));
+    acaoDaLinha(SECRETARIA.nome, "Redefinir senha");
     const dialogo = await screen.findByRole("dialog", { name: "Redefinir senha" });
 
     expect(within(dialogo).getByText("A pessoa vai criar a própria senha no próximo acesso.")).toBeTruthy();
@@ -282,7 +314,7 @@ describe("usuários", () => {
       }),
     });
     await tabela();
-    fireEvent.click(screen.getByRole("button", { name: `Redefinir a senha de ${ADMIN.nome}` }));
+    acaoDaLinha(ADMIN.nome, "Redefinir senha");
     const dialogo = await screen.findByRole("dialog", { name: "Redefinir senha" });
     fireEvent.change(within(dialogo).getByLabelText("Senha provisória"), { target: { value: "Provisoria@1" } });
     fireEvent.change(within(dialogo).getByLabelText("Confirmar senha provisória"), { target: { value: "Provisoria@1" } });
@@ -300,7 +332,7 @@ describe("usuários", () => {
     await tabela();
     expect(within(linhaDe(SECRETARIA.nome)).getByText("Inativo")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: `Reativar ${SECRETARIA.nome}` }));
+    acaoDaLinha(SECRETARIA.nome, "Reativar");
     const confirmacao = await screen.findByRole("dialog", { name: "Reativar usuário" });
     fireEvent.click(within(confirmacao).getByRole("button", { name: "Reativar" }));
 

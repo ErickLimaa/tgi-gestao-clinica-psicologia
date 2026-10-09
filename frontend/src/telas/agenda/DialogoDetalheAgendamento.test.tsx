@@ -61,7 +61,27 @@ function botoes(): string[] {
     .filter((texto) => texto !== "Fechar");
 }
 
+/** As ações do "Mais ações" (DF8-3), na ordem do menu. Fecha o menu depois. */
+function maisAcoes(): string[] {
+  const botao = within(detalhe()).queryByRole("button", { name: "Mais ações" });
+  if (!botao) {
+    return [];
+  }
+  fireEvent.click(botao);
+  const itens = within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent ?? "");
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  return itens;
+}
+
+const NO_MENU = ["Falta", "Cancelar pelo paciente", "Cancelar pelo profissional"];
+
+/** Clica na ação, visível ou no "Mais ações". */
 function clicar(nome: string) {
+  if (NO_MENU.includes(nome)) {
+    fireEvent.click(within(detalhe()).getByRole("button", { name: "Mais ações" }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: nome }));
+    return;
+  }
   fireEvent.click(within(detalhe()).getByRole("button", { name: nome }));
 }
 
@@ -95,12 +115,28 @@ describe("detalhe do agendamento", () => {
 
   it("a secretária não vê Falta, Realizado nem Cancelar pelo paciente", () => {
     abrir(PASSADO, SECRETARIA);
-    expect(botoes()).toEqual(["Editar", "Confirmar", "Cancelar pelo profissional"]);
+    expect(botoes()).toEqual(["Confirmar", "Editar", "Mais ações"]);
+    expect(maisAcoes()).toEqual(["Cancelar pelo profissional"]);
   });
 
-  it("o psicólogo do atendimento vê todos os botões depois do início", () => {
+  it("o psicólogo do atendimento vê todas as ações depois do início, Falta e cancelamentos no Mais ações", () => {
     abrir(PASSADO, PSICOLOGA);
-    expect(botoes()).toEqual(["Editar", "Confirmar", "Realizado", "Falta", "Cancelar pelo paciente", "Cancelar pelo profissional"]);
+    expect(botoes()).toEqual(["Confirmar", "Realizado", "Editar", "Mais ações"]);
+    expect(maisAcoes()).toEqual(["Falta", "Cancelar pelo paciente", "Cancelar pelo profissional"]);
+  });
+
+  it("antes do início, o psicólogo não tem Realizado nem Falta", () => {
+    abrir(agendamento(), PSICOLOGA);
+    expect(botoes()).toEqual(["Confirmar", "Editar", "Mais ações"]);
+    expect(maisAcoes()).toEqual(["Cancelar pelo paciente", "Cancelar pelo profissional"]);
+  });
+
+  it("os cancelamentos aparecem em vermelho, separados da Falta", () => {
+    abrir(PASSADO, PSICOLOGA);
+    fireEvent.click(within(detalhe()).getByRole("button", { name: "Mais ações" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("separator")).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: "Falta" }).className).not.toMatch(/error/);
   });
 
   it("editar avisa a tela", () => {

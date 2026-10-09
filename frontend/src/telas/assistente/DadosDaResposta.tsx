@@ -2,8 +2,8 @@
 // campo `funcao` da resposta. Dinheiro pelo utilitário da F1, a partir do
 // texto da API; datas e horários no fuso da clínica.
 
-import { Link as LinkDoRoteador } from "react-router";
-import { Box, Link, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import { Link as LinkDoRoteador, useNavigate } from "react-router";
+import { Box, Button, Link, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 
 import type {
   DadosCobrancasPendentes,
@@ -19,6 +19,9 @@ import type {
 } from "../../api/tipos";
 import { formatarData, formatarDataHora, formatarHora } from "../../utilitarios/datas";
 import { formatarDinheiro } from "../../utilitarios/dinheiro";
+import { paraRelogio } from "../../utilitarios/relogio";
+import { useAuth } from "../../auth/ContextoAuth";
+import type { EstadoAgenda } from "../agenda/TelaAgenda";
 import { ROTULO_SITUACAO_COBRANCA } from "../financeiro/situacao";
 import { nomePrincipal } from "./mencoes";
 
@@ -162,12 +165,26 @@ function CobrancasPendentes({ dados }: { dados: DadosCobrancasPendentes }) {
 }
 
 function HorariosLivres({ dados }: { dados: DadosHorariosLivres }) {
+  const { usuario } = useAuth();
+  const navegar = useNavigate();
   if (dados.erro) {
     return <Typography variant="body2">{dados.erro}</Typography>;
   }
   const horarios = dados.horarios ?? [];
   // Agrupados pelo dia, na ordem em que vieram.
   const dias = new Map<string, { inicio: string; fim: string }[]>();
+
+  // DF8-11: abre a agenda com o Novo agendamento já no início do intervalo.
+  // Os dados vão pelo estado da navegação, nunca pelo endereço.
+  function agendar(inicio: string) {
+    if (!usuario) {
+      return;
+    }
+    const relogio = paraRelogio(inicio);
+    const estado: EstadoAgenda = { data: relogio.slice(0, 10), psicologoId: usuario.id, novoInicio: relogio };
+    navegar("/agenda", { state: estado });
+  }
+
   for (const horario of horarios) {
     const dia = formatarData(horario.inicio);
     dias.set(dia, [...(dias.get(dia) ?? []), horario]);
@@ -180,8 +197,24 @@ function HorariosLivres({ dados }: { dados: DadosHorariosLivres }) {
       ) : (
         <Box component="ul" aria-label="Horários livres" sx={{ m: 0, pl: 2.5 }}>
           {[...dias].map(([dia, lista]) => (
-            <Typography component="li" variant="body2" key={dia}>
-              {dia}: {lista.map((h) => `${formatarHora(h.inicio)} às ${formatarHora(h.fim)}`).join(", ")}
+            <Typography component="li" variant="body2" key={dia} sx={{ mb: 0.5 }}>
+              {dia}:
+              <Box component="span" sx={{ display: "inline-flex", flexWrap: "wrap", columnGap: 2, rowGap: 0.5, ml: 1 }}>
+                {lista.map((h) => (
+                  <Box component="span" key={h.inicio} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+                    {`${formatarHora(h.inicio)} às ${formatarHora(h.fim)}`}
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      sx={{ py: 0, minWidth: 0 }}
+                      aria-label={`Agendar em ${dia} às ${formatarHora(h.inicio)}`}
+                      onClick={() => agendar(h.inicio)}
+                    >
+                      Agendar
+                    </Button>
+                  </Box>
+                ))}
+              </Box>
             </Typography>
           ))}
         </Box>

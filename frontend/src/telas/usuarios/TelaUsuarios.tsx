@@ -26,6 +26,10 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import BlockIcon from "@mui/icons-material/Block";
+import EditIcon from "@mui/icons-material/Edit";
+import KeyIcon from "@mui/icons-material/Key";
+import RestoreIcon from "@mui/icons-material/Restore";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import type { Perfil, Usuario } from "../../api/tipos";
@@ -33,6 +37,7 @@ import { desativarUsuario, listarUsuarios, reativarUsuario } from "../../api/usu
 import { useAuth } from "../../auth/ContextoAuth";
 import { ROTULO_PERFIL } from "../../auth/permissoes";
 import { DialogoConfirmacao } from "../../componentes/DialogoConfirmacao";
+import { MenuDeAcoes } from "../../componentes/MenuDeAcoes";
 import { useMensagens } from "../../componentes/Mensagens";
 import { DialogoRedefinirSenha } from "./DialogoRedefinirSenha";
 import { DialogoUsuario } from "./DialogoUsuario";
@@ -178,7 +183,6 @@ export function TelaUsuarios() {
                 <TableCell>Nome</TableCell>
                 <TableCell>E-mail</TableCell>
                 <TableCell>Perfil</TableCell>
-                <TableCell>Acesso administrativo</TableCell>
                 <TableCell>Situação</TableCell>
                 <TableCell align="right">Ações</TableCell>
               </TableRow>
@@ -196,8 +200,16 @@ export function TelaUsuarios() {
                     </Stack>
                   </TableCell>
                   <TableCell>{item.email}</TableCell>
-                  <TableCell>{ROTULO_PERFIL[item.perfil]}</TableCell>
-                  <TableCell>{item.acesso_administrativo ? "Sim" : "Não"}</TableCell>
+                  <TableCell>
+                    {/* DF8-7: psicólogo e administrador sempre têm o acesso (migração 003);
+                        só a secretária com acesso administrativo ganha a etiqueta. */}
+                    <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                      <span>{ROTULO_PERFIL[item.perfil]}</span>
+                      {item.perfil === "secretaria" && item.acesso_administrativo && (
+                        <Chip size="small" variant="outlined" label="Acesso administrativo" />
+                      )}
+                    </Stack>
+                  </TableCell>
                   <TableCell>
                     <Chip
                       size="small"
@@ -207,34 +219,33 @@ export function TelaUsuarios() {
                     />
                   </TableCell>
                   <TableCell align="right">
+                    {/* DF8-7: as ações da linha num menu, com ícone. */}
                     {(ehAdministrador || item.perfil !== "administrador") && (
-                      <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 0.5 }}>
-                        <Button
-                          size="small"
-                          aria-label={`Editar ${item.nome}`}
-                          onClick={() => setDialogo({ tipo: "editar", usuario: item })}
-                        >
-                          Editar
-                        </Button>
-                        <Button
-                          size="small"
-                          aria-label={`Redefinir a senha de ${item.nome}`}
-                          onClick={() => setDialogo({ tipo: "senha", usuario: item })}
-                        >
-                          Redefinir senha
-                        </Button>
-                        <Button
-                          size="small"
-                          color={item.ativo ? "error" : "primary"}
-                          aria-label={`${item.ativo ? "Desativar" : "Reativar"} ${item.nome}`}
-                          onClick={() => {
-                            setErroDialogo(null);
-                            setDialogo({ tipo: "ativo", usuario: item });
-                          }}
-                        >
-                          {item.ativo ? "Desativar" : "Reativar"}
-                        </Button>
-                      </Box>
+                      <MenuDeAcoes
+                        forma="icone"
+                        rotulo={`Ações de ${item.nome}`}
+                        acoes={[
+                          {
+                            rotulo: "Editar",
+                            icone: <EditIcon fontSize="small" />,
+                            aoEscolher: () => setDialogo({ tipo: "editar", usuario: item }),
+                          },
+                          {
+                            rotulo: "Redefinir senha",
+                            icone: <KeyIcon fontSize="small" />,
+                            aoEscolher: () => setDialogo({ tipo: "senha", usuario: item }),
+                          },
+                          {
+                            rotulo: item.ativo ? "Desativar" : "Reativar",
+                            icone: item.ativo ? <BlockIcon fontSize="small" /> : <RestoreIcon fontSize="small" />,
+                            perigosa: item.ativo,
+                            aoEscolher: () => {
+                              setErroDialogo(null);
+                              setDialogo({ tipo: "ativo", usuario: item });
+                            },
+                          },
+                        ]}
+                      />
                     )}
                   </TableCell>
                 </TableRow>

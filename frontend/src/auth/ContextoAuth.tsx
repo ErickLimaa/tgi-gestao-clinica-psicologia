@@ -29,6 +29,13 @@ import { apagarToken, guardarToken, lerToken } from "./token";
 
 export const MENSAGEM_INATIVIDADE = "Sua sessão foi encerrada por inatividade.";
 export const MENSAGEM_REENTRADA = "Sua sessão expirou. Entre novamente para salvar.";
+/** Fora das telas clínicas, como no assistente (F8, DF8-8). */
+export const MENSAGEM_REENTRADA_CONTINUAR = "Sua sessão expirou. Entre novamente para continuar.";
+
+/** Opções do comReentrada. `clinico`: texto clínico em jogo (prontuário e sessão). */
+export interface OpcoesReentrada {
+  clinico?: boolean;
+}
 export const MENSAGEM_REENTRADA_INATIVIDADE =
   "Sua sessão foi encerrada por inatividade. Entre novamente para salvar o que você escreveu.";
 
@@ -77,7 +84,7 @@ interface ValorAuth {
    * Executa a operação clínica e, num 401, pede a senha de novo no diálogo de
    * reentrada e repete a operação, sem sair da tela (DF4-3).
    */
-  comReentrada: <T>(acao: () => Promise<T>) => Promise<T>;
+  comReentrada: <T>(acao: () => Promise<T>, opcoes?: OpcoesReentrada) => Promise<T>;
   /** Depois da troca da senha provisória: o sistema abre normalmente (DF6-3). */
   concluirTrocaDeSenha: () => void;
 }
@@ -86,6 +93,8 @@ const ContextoAuth = createContext<ValorAuth | null>(null);
 
 interface Reentrada {
   mensagem: string;
+  /** Texto do diálogo: o clínico fala em salvar; o geral, em continuar (DF8-8). */
+  clinico: boolean;
   /** Promessas à espera: true se a pessoa entrou de novo. */
   esperando: ((entrou: boolean) => void)[];
 }
@@ -147,9 +156,9 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
     setUsuario(null);
   }, []);
 
-  const pedirReentrada = useCallback((mensagem: string): Promise<boolean> => {
+  const pedirReentrada = useCallback((mensagem: string, clinico = true): Promise<boolean> => {
     return new Promise((resolver) => {
-      const atual = reentradaAtual.current ?? { mensagem, esperando: [] };
+      const atual = reentradaAtual.current ?? { mensagem, clinico, esperando: [] };
       atual.esperando.push(resolver);
       reentradaAtual.current = atual;
       setReentrada({ ...atual });
@@ -318,7 +327,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
   }, []);
 
   const comReentrada = useCallback(
-    async <T,>(acao: () => Promise<T>): Promise<T> => {
+    async <T,>(acao: () => Promise<T>, opcoes: OpcoesReentrada = {}): Promise<T> => {
       try {
         return await acao();
       } catch (erro) {
@@ -326,7 +335,8 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
           throw erro;
         }
         apagarToken();
-        const entrou = await pedirReentrada(MENSAGEM_REENTRADA);
+        const clinico = Boolean(opcoes.clinico);
+        const entrou = await pedirReentrada(clinico ? MENSAGEM_REENTRADA : MENSAGEM_REENTRADA_CONTINUAR, clinico);
         if (!entrou) {
           throw erro;
         }
@@ -374,6 +384,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
         <DialogoReentrada
           email={usuario.email}
           mensagem={reentrada.mensagem}
+          clinico={reentrada.clinico}
           aoEntrar={async (senha) => {
             aplicarLogin(await entrarNaApi(usuario.email, senha));
             concluirReentrada(true);
@@ -386,6 +397,15 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
       )}
     </ContextoAuth.Provider>
   );
+}
+
+/**
+ * O comReentrada das telas clínicas (prontuário e sessão): o diálogo fala em salvar
+ * o texto, e sair pede confirmação (F8, DF8-8).
+ */
+export function useReentradaClinica(): <T>(acao: () => Promise<T>) => Promise<T> {
+  const { comReentrada } = useAuth();
+  return useCallback(<T,>(acao: () => Promise<T>) => comReentrada(acao, { clinico: true }), [comReentrada]);
 }
 
 export function useAuth(): ValorAuth {

@@ -407,3 +407,38 @@ do assistente de IA", no `backend/README.md`. Use só pacientes inventados.
 **Prints para o artigo:** o cartão da tela inicial; uma conversa com dados; uma sugestão
 aguardando aprovação; a resposta fora de escopo; e o corpo da requisição do passo 8, que
 mostra a pseudonimização.
+
+## Teste manual da F8 (ajustes visuais e do assistente)
+
+Backend `0.23.0`. O passo 8 usa a chave real do Groq, como na F7.
+
+1. **Largura.** Navegue por todas as telas com o navegador em 1920 px e em 1366 px (F12,
+   modo de dispositivo): o conteúdo fica centralizado, sem metade da tela vazia. Paciente
+   (novo, editar e detalhe), Minha conta, Configurações e prontuário em duas colunas; em
+   tela estreita, uma.
+2. **Tamanho do texto.** Em 1920 px, confira se o texto das tabelas e dos rótulos está
+   legível. Se estiver pequeno, avise para ajustar o tema (item 14 do `SUGESTOES.md`).
+3. **Agendamento.** Abra um agendamento: Confirmar e Realizado (conforme o status),
+   Editar e Fechar visíveis; Falta e os dois cancelamentos em "Mais ações".
+4. **Cadastro.** Em Novo paciente, clique em cada campo, inclusive nos do responsável:
+   o Chrome não sugere nome, telefone, e-mail nem endereço. Tente salvar um menor sem
+   responsável: o aviso aparece uma vez só.
+5. **Telefone.** Na lista e no detalhe, o telefone aparece como `(12) 94587-2589`.
+6. **Atendimentos por mês.** No detalhe de um paciente, como secretária, a seção mostra
+   os 12 meses com todos os atendimentos; como psicólogo, só os seus, com o aviso; como
+   administrador, a seção não aparece.
+7. **Usuários.** Ações no menu de cada linha; a etiqueta "Acesso administrativo" só na
+   secretária que tem o acesso.
+8. **Prontuário.** "Encerrar prontuário" fica no fim da página, desativado enquanto há
+   texto não salvo.
+9. **Assistente.** Com a conversa vazia, clique num exemplo. Digite o nome de um paciente
+   sem `@` ("Quantas faltas teve Maria Souza?"): a mensagem aparece abaixo do campo, o
+   texto fica, e a aba "Rede" do F12 mostra o 422. Pergunte "Quantos atendimentos
+   realizei este mês?" e "Quantos cancelamentos tive este mês?" e confira com a agenda.
+   Peça os horários livres e clique em "Agendar" num intervalo: a agenda abre com o Novo
+   agendamento na data e no horário, e a barra de endereço mostra só `/agenda`.
+10. **Reentrada.** Com o assistente aberto, espere a sessão vencer (ou apague o token no
+    F12) e envie uma pergunta: o diálogo diz "Entre novamente para continuar" e
+    "Entrar e continuar". No prontuário, continua "Entrar e salvar".
+11. **Navegador.** Session Storage só com `clinica.token`, Local Storage no máximo com
+    `clinica.email`, e nenhum nome de paciente no Console nem na barra de endereço.

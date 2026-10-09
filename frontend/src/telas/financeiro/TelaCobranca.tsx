@@ -142,7 +142,7 @@ export function TelaCobranca() {
   const naAgenda: EstadoAgenda = { data: inicio.format("YYYY-MM-DD"), psicologoId: cobranca.psicologo.id };
 
   return (
-    <Box sx={{ maxWidth: 900 }}>
+    <Box>
       <Button component={LinkDoRoteador} to="/financeiro" sx={{ mb: 1 }}>
         Voltar ao financeiro
       </Button>

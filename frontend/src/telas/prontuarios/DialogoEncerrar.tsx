@@ -23,7 +23,7 @@ import type { Dayjs } from "dayjs";
 import { encerrarProntuario } from "../../api/clinico";
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import type { MotivoEncerramento, Prontuario } from "../../api/tipos";
-import { useAuth } from "../../auth/ContextoAuth";
+import { useReentradaClinica } from "../../auth/ContextoAuth";
 import { dataParaApi, hojeNaClinica } from "../../utilitarios/datas";
 import { MOTIVOS_ENCERRAMENTO, textoOuNull } from "./rotulos";
 
@@ -34,7 +34,7 @@ interface Props {
 }
 
 export function DialogoEncerrar({ prontuario, aoConcluir, aoFechar }: Props) {
-  const { comReentrada } = useAuth();
+  const comReentrada = useReentradaClinica();
   const hoje = hojeNaClinica();
   const [motivo, setMotivo] = useState<MotivoEncerramento | "">("");
   const [data, setData] = useState<Dayjs | null>(() => dayjs(hoje));

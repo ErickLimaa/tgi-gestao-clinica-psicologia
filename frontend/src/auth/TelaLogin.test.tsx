@@ -36,7 +36,8 @@ describe("login", () => {
     await preencherEEntrar("Ana@Clinica.com", "Senha@12345");
 
     expect(await screen.findByText("Olá, Ana Admin.")).toBeTruthy();
-    expect(screen.getByText(/Administrador, com acesso administrativo/)).toBeTruthy();
+    // DF8-8: a tela inicial não diz mais "Você entrou como..."
+    expect(screen.queryByText(/Você entrou como/)).toBeNull();
     expect(sessionStorage.getItem(CHAVE_TOKEN)).toBe("token-do-admin");
     expect(JSON.parse(String(api.mock.calls[0][1]?.body))).toEqual({
       email: "Ana@Clinica.com",

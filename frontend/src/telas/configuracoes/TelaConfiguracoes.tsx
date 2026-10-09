@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { Alert, Box, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Box, Grid, MenuItem, Stack, TextField, Typography } from "@mui/material";
 
 import type { Psicologo } from "../../api/tipos";
 import { listarPsicologos } from "../../api/usuarios";
@@ -76,7 +76,7 @@ export function TelaConfiguracoes() {
     : psicologos;
 
   return (
-    <Box sx={{ maxWidth: 900 }}>
+    <Box>
       <Typography variant="h4" component="h1" sx={{ mb: 3 }}>
         Configurações
       </Typography>
@@ -110,9 +110,18 @@ export function TelaConfiguracoes() {
         )}
         {psicologoId && (
           <>
-            <SecaoAtendimento key={`atendimento-${psicologoId}`} psicologoId={psicologoId} />
+            {/* DF8-1: Atendimento e Google lado a lado; a grade ocupa a largura toda. */}
+            <Grid container spacing={3}>
+              <Grid size={{ xs: 12, md: propria ? 6 : 12 }}>
+                <SecaoAtendimento key={`atendimento-${psicologoId}`} psicologoId={psicologoId} />
+              </Grid>
+              {propria && (
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <SecaoGoogle />
+                </Grid>
+              )}
+            </Grid>
             <GradeHorarios key={`grade-${psicologoId}`} psicologoId={psicologoId} />
-            {propria && <SecaoGoogle />}
           </>
         )}
       </Stack>

@@ -1,7 +1,7 @@
 // Rotas de pacientes e responsáveis legais (Etapa 5 do backend).
 
 import { requisicao } from "./cliente";
-import type { DadosPaciente, DadosResponsavel, Paciente, PacienteDetalhe, Responsavel } from "./tipos";
+import type { AtendimentosDoMes, DadosPaciente, DadosResponsavel, Paciente, PacienteDetalhe, Responsavel } from "./tipos";
 
 export interface FiltroPacientes {
   /** Início do nome, ou do CPF quando só tem dígitos. O backend decide. */
@@ -58,6 +58,11 @@ export function alterarResponsavel(
   dados: DadosResponsavel & { atualizado_em: string },
 ): Promise<Responsavel> {
   return requisicao<Responsavel>("PATCH", `/api/responsaveis/${id}`, { corpo: dados });
+}
+
+/** Últimos 12 meses do paciente, pelo status do agendamento (F8, DF8-13). */
+export function obterAtendimentosPorMes(id: string, sinal?: AbortSignal): Promise<AtendimentosDoMes[]> {
+  return requisicao<AtendimentosDoMes[]>("GET", `/api/pacientes/${id}/atendimentos-por-mes`, { sinal });
 }
 
 /** Responde 204. */

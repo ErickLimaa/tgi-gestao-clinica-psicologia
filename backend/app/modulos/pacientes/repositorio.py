@@ -47,6 +47,10 @@ SQL_PACIENTE_POR_ID_COMPARTILHADO = f"SELECT {COLUNAS_PACIENTE} FROM paciente WH
 #
 # O índice continua útil e NÃO deve ser removido: ele atende a ordenação por
 # lower(nome_completo), que é exatamente a desta listagem.
+# Só os nomes, de todos os pacientes, ativos e inativos: para o assistente recusar
+# a pergunta com nome digitado sem @ (F8, DF8-9). Nada mais sai daqui.
+SQL_LISTAR_NOMES = "SELECT nome_completo, nome_social FROM paciente"
+
 SQL_LISTAR_PACIENTES = f"""
     SELECT {COLUNAS_PACIENTE}
       FROM paciente
@@ -105,6 +109,10 @@ class RepositorioPaciente(RepositorioBase):
         Várias leituras compartilhadas convivem; quem espera é quem usa FOR UPDATE.
         """
         return self._buscar_um(SQL_PACIENTE_POR_ID_COMPARTILHADO, (paciente_id,))
+
+    def listar_nomes(self) -> list[Linha]:
+        """Nome completo e nome social de todos os pacientes, ativos e inativos."""
+        return self._buscar_varios(SQL_LISTAR_NOMES)
 
     def listar(
         self, *, ativo: bool | None = None, nome: str | None = None, cpf: str | None = None

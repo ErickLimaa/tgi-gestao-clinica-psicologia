@@ -15,12 +15,17 @@ export const AVISO_TEXTO_PERDIDO = "O texto não salvo será perdido. Deseja sai
 interface Props {
   email: string;
   mensagem: string;
+  /**
+   * Telas clínicas: "Entrar e salvar" e a confirmação antes de sair, porque o texto
+   * se perde. Nas outras: "Entrar e continuar" e "Sair" direto (F8, DF8-8).
+   */
+  clinico?: boolean;
   /** Faz o login; se falhar, o erro aparece no diálogo. */
   aoEntrar: (senha: string) => Promise<void>;
   aoDesistir: () => void;
 }
 
-export function DialogoReentrada({ email, mensagem, aoEntrar, aoDesistir }: Props) {
+export function DialogoReentrada({ email, mensagem, clinico = true, aoEntrar, aoDesistir }: Props) {
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -85,11 +90,11 @@ export function DialogoReentrada({ email, mensagem, aoEntrar, aoDesistir }: Prop
             </>
           ) : (
             <>
-              <Button onClick={() => setConfirmandoSaida(true)} disabled={enviando}>
-                Sair sem salvar
+              <Button onClick={() => (clinico ? setConfirmandoSaida(true) : aoDesistir())} disabled={enviando}>
+                {clinico ? "Sair sem salvar" : "Sair"}
               </Button>
               <Button type="submit" variant="contained" disabled={enviando}>
-                {enviando ? "Entrando..." : "Entrar e salvar"}
+                {enviando ? "Entrando..." : clinico ? "Entrar e salvar" : "Entrar e continuar"}
               </Button>
             </>
           )}

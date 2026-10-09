@@ -143,6 +143,7 @@ commit, como no backend.
 | **F5** (concluída) | Financeiro: lista com filtros e totais, detalhe da cobrança com pagamentos e ações, atalhos na agenda, no paciente e na tela inicial (`docs/ETAPA_F5.md`; decisões na seção 13) |
 | **F6** (concluída) | Configurações (atendimento, grade de horários e Google), Minha conta, usuários com senha provisória e auditoria (`docs/ETAPA_F6.md`; decisões na seção 14) |
 | **F7** (concluída) | Assistente de IA, com menção `@`, pseudonimização, aprovação de sugestões e o cartão da tela inicial (`docs/ETAPA_F7.md`; decisões na seção 15) |
+| **F8** (concluída) | Ajustes visuais (largura, colunas, botões, menus, telefone e cadastro sem preenchimento automático) e do assistente (nome sem `@` recusado, "Agendar" nos horários livres e exemplos), e os atendimentos por mês no paciente (`docs/ETAPA_F8.md`; decisões na seção 16) |
 
 A ordem segue a dependência das telas e deixa a IA por último, porque ela usa a
 agenda pronta para aprovar sugestões.
@@ -709,9 +710,95 @@ decidida trazem `codigo`; `paciente_nome_social` vai só para a tela, nas cobran
 pendentes e nas propostas (o teste "nada sensível vai ao Groq" procura também o nome
 social); a resposta da pergunta traz `funcao`.
 
-**Limitação conhecida:** o diálogo de reentrada da F4 diz "Entre novamente para salvar" e
-"Entrar e salvar", textos escritos para as telas clínicas; no assistente, ele repete a
-pergunta ou a aprovação.
+**Limitação conhecida (resolvida na F8, DF8-8):** o diálogo de reentrada da F4 dizia
+"Entre novamente para salvar" e "Entrar e salvar", textos escritos para as telas
+clínicas; no assistente, ele repete a pergunta ou a aprovação.
 
 **Pontos em aberto, para decisão do Erick:** uso pela secretária, funções novas, guardar a
 conversa em qualquer lugar e limite de perguntas por usuário.
+
+
+## 16. Decisões da Etapa F8 (ajustes visuais e do assistente)
+
+Especificação em `docs/ETAPA_F8.md`. Nenhuma biblioteca nova e nenhuma mudança no banco.
+No backend, versão `0.23.0`: o bloqueio do nome sem `@` (DF8-9), dois ajustes na instrução
+de sistema (DF8-10) e a rota dos atendimentos por mês (DF8-13).
+
+- **DF8-1. Conteúdo centralizado.** O `Layout` põe o conteúdo de todas as telas num
+  `Container` com `maxWidth="lg"` (cerca de 1200 px), e as telas deixaram as larguras
+  próprias (900 px). Duas colunas a partir de telas médias (`Grid` do MUI, `md`), voltando
+  a uma em telas pequenas: formulário do paciente, Minha conta (dados e troca de senha),
+  Configurações (Atendimento e Google lado a lado, a grade embaixo), detalhe do paciente
+  (rótulo e valor em duas colunas de pares) e prontuário (campos à esquerda, Sessões e
+  Encerramentos à direita). O assistente fica centralizado em 900 px, com o campo na mesma
+  largura. O jsdom não aplica as larguras de tela, então as colunas são conferidas no teste
+  manual.
+- **DF8-2. Padrão de botões.** Principal cheio, secundária com contorno, destrutiva em
+  texto vermelho, separada das outras. "Limpar conversa" é botão com contorno, ao lado do
+  título. O "Encerrar" do prontuário saiu do topo: fica na área "Encerrar prontuário", no
+  fim da página, desativado com texto não salvo ("Salve as alterações antes de
+  encerrar."). "Reabrir" continua no topo, só no prontuário encerrado. No detalhe do
+  paciente, "Desativar" é texto vermelho.
+- **DF8-3. Diálogo do agendamento.** Visíveis: Confirmar e Realizado (cheios, conforme o
+  status e a permissão), Editar (contorno), os atalhos da F4 e da F5 e Fechar. Falta,
+  Cancelar pelo paciente e Cancelar pelo profissional ficam no menu "Mais ações", com os
+  cancelamentos em vermelho, depois de uma linha separadora. As regras de quem vê cada ação
+  não mudaram. O menu é o `componentes/MenuDeAcoes.tsx`, usado também na tela Usuários.
+- **DF8-4. Cadastro sem preenchimento automático.** O Chrome ignora `autoComplete="off"`
+  quando reconhece o campo pelo nome ou pelo rótulo. Por isso, além do `autoComplete="off"`
+  no formulário, cada campo do paciente e do responsável recebe um valor que o navegador
+  não conhece (`autocomplete="nao-preencher"`) e um `name` neutro (`campo-` mais um código
+  tirado do nome do campo), em `utilitarios/semPreenchimento.ts`. Os seletores de data
+  recebem o mesmo `autocomplete`. A confirmação no Chrome é o passo 4 do teste manual.
+- **DF8-5. Aviso de menor uma vez só.** Depois de tentar salvar, o aviso aparece só no
+  topo: o azul e o vermelho da seção de responsáveis ficam ocultos enquanto o topo mostra o
+  mesmo texto.
+- **DF8-6. Telefone formatado** na lista e no detalhe do paciente (também o contato de
+  emergência e os responsáveis), por `utilitarios/telefone.ts`: 11 dígitos,
+  `(12) 94587-2589`; 10 dígitos, `(12) 4587-2589`; o resto, como está. Só exibição.
+- **DF8-7. Usuários.** As ações de cada linha (Editar, Redefinir senha, Desativar ou
+  Reativar) ficam num menu com ícone ("Ações de <nome>"), com Desativar em vermelho. A
+  coluna "Acesso administrativo" saiu; a secretária com a flag ganha a etiqueta "Acesso
+  administrativo" ao lado do perfil.
+- **DF8-8. Textos.** A tela inicial não diz mais "Você entrou como...". A reentrada segue
+  a tela: o `comReentrada` recebe `{ clinico }`, e as telas clínicas usam
+  `useReentradaClinica()`, com "Entre novamente para salvar", "Entrar e salvar" e a
+  confirmação "Sair sem salvar". As outras, inclusive o assistente, mostram "Entre
+  novamente para continuar", "Entrar e continuar" e "Sair", que sai direto. A inatividade
+  com texto clínico não salvo continua com o texto clínico.
+- **DF8-9. Nome sem `@` recusado no backend.** Antes de chamar o Groq, o serviço lê os
+  nomes de todos os pacientes, ativos e inativos (nome completo e social), numa leitura
+  curta, e compara em Python (`ia/nomes.py`, funções puras): sem acento e sem diferença de
+  maiúsculas, palavras de até 2 letras ignoradas, recusa quando a pergunta tem **duas
+  palavras seguidas** de algum nome. Os marcadores `@P1` saem antes da comparação. Achou:
+  422 no campo `texto`, "Use @ para citar o paciente. A pergunta não foi enviada ao serviço
+  de IA.", sem chamada ao Groq, sem linha em `interacao_ia` e sem o nome no log. Na tela, a
+  pergunta sai da conversa, volta para o campo (se ele ainda estiver vazio) e o `detalhe`
+  aparece abaixo dele, até a próxima edição. O aviso fixo passou a ser "Use @ para citar um
+  paciente. Nomes digitados sem @ são recusados.".
+  **Limitação conhecida:** nome social de uma palavra só (como "Alex") não é bloqueado,
+  porque uma palavra sozinha não bloqueia. O mesmo vale para quem digita só o primeiro nome.
+- **DF8-10. Instrução de sistema.** `REGRA_ATENDIMENTOS_REALIZADOS` (perguntas sobre
+  atendimentos contam os realizados, e a resposta pode dizer quantos estavam agendados no
+  total) e `REGRA_CANCELAMENTOS` (cancelamentos em geral pela `resumo_atendimentos`;
+  `faltas_no_periodo` só para faltas e cancelamentos pelo paciente). As descrições das duas
+  funções dizem o mesmo.
+- **DF8-11. "Agendar" nos horários livres.** Cada intervalo da resposta de
+  `horarios_livres` tem o botão "Agendar", que abre a agenda pelo estado da navegação
+  (`EstadoAgenda.novoInicio`, hora de relógio da clínica) com o Novo agendamento já na data
+  e no início do intervalo. O paciente é escolhido pelo psicólogo. Nada vai para o
+  endereço.
+- **DF8-12. Exemplos na conversa vazia.** Quatro perguntas clicáveis
+  (`EXEMPLOS_DE_PERGUNTA`), que somem quando a conversa começa. Clicar envia a pergunta.
+- **DF8-13. Atendimentos por mês no detalhe do paciente.** Rota nova
+  `GET /api/pacientes/{id}/atendimentos-por-mes`: os últimos 12 meses, do mais recente
+  para o mais antigo, com `mes` (`AAAA-MM`, no fuso da clínica), `realizados`, `faltas` e
+  `cancelados`, pelo status do agendamento, sem tocar em dado clínico; os meses sem
+  atendimento vêm com zeros. Secretária: todos os atendimentos do paciente. Psicólogo: só
+  os dele com o paciente, como no financeiro (D-E8-2), e a tela avisa isso. Administrador:
+  403, e a seção não aparece. **Exceção à D-E5-2:** as outras rotas de pacientes continuam
+  abertas a qualquer usuário logado; só esta recusa o administrador, por decisão do Erick.
+  Seção em `telas/pacientes/AtendimentosPorMes.tsx`.
+
+**Pendente:** o tamanho do texto (item 14 do `SUGESTOES.md`) fica para depois do passo 2
+do teste manual.

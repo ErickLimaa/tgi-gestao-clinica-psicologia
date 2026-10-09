@@ -51,6 +51,8 @@ export interface EstadoAgenda {
   /** Data pura, como "2026-10-06". */
   data: string;
   psicologoId: string;
+  /** Hora de relógio da clínica: abre o Novo agendamento nela (DF8-11). */
+  novoInicio?: string;
 }
 
 export const AVISO_SEM_GRADE = "Este psicólogo não tem horários de atendimento cadastrados.";
@@ -102,7 +104,12 @@ function Agenda({ usuario }: { usuario: Usuario }) {
   const [avisoFixo, setAvisoFixo] = useState<string | null>(null);
   const { sucesso } = useMensagens();
   const [avisoGoogle, setAvisoGoogle] = useState(false);
-  const [formulario, setFormulario] = useState<ModoFormulario | null>(null);
+  // Vindo dos horários livres do assistente, o Novo agendamento já abre (DF8-11).
+  const [formulario, setFormulario] = useState<ModoFormulario | null>(() =>
+    pedido?.novoInicio && pedido.psicologoId === psicologoId
+      ? { tipo: "criar", psicologoId, inicio: pedido.novoInicio }
+      : null,
+  );
   const [detalhe, setDetalhe] = useState<AgendamentoListado | null>(null);
   const [remarcacao, setRemarcacao] = useState<Remarcacao | null>(null);
   const agora = agoraNoRelogio();

@@ -2,18 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import {
+  ADMIN,
   campo,
   chamadas,
   corpoEnviado,
   digitar,
   escolherOpcao,
+  PSICOLOGA,
   renderizarApp,
   respostaJson,
   SECRETARIA,
   simularApiLogado,
 } from "../../testes/auxiliares";
 import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL, MAE, MENOR } from "../../testes/pacientes";
-import type { PacienteDetalhe, Responsavel } from "../../api/tipos";
+import type { AtendimentosDoMes, PacienteDetalhe, Responsavel, Usuario } from "../../api/tipos";
 
 // As telas são carregadas sob demanda (DF3-5). Importá-las aqui faz o Vitest
 // prepará-las antes dos testes, e o import() da rota fica imediato.
@@ -35,14 +37,30 @@ const PAI: Responsavel = {
   autorizacao_atendimento_em: null,
 };
 
+/** Últimos 12 meses, do mais recente para o mais antigo (DF8-13). */
+const MESES: AtendimentosDoMes[] = Array.from({ length: 12 }, (_, indice) => {
+  const mes = 10 - indice;
+  return {
+    mes: mes > 0 ? `2026-${String(mes).padStart(2, "0")}` : `2025-${String(mes + 12).padStart(2, "0")}`,
+    realizados: indice === 0 ? 3 : 0,
+    faltas: indice === 0 ? 1 : 0,
+    cancelados: indice === 0 ? 2 : 0,
+  };
+});
+
 /** Respostas em sequência: cada chamada recebe a próxima, e a última se repete. */
 function emSequencia(...respostas: Response[]) {
   let vez = 0;
   return () => respostas[Math.min(vez++, respostas.length - 1)].clone();
 }
 
-async function abrirDetalhe(paciente: PacienteDetalhe, rotas: Parameters<typeof simularApiLogado>[1] = {}) {
-  const api = simularApiLogado(SECRETARIA, {
+async function abrirDetalhe(
+  paciente: PacienteDetalhe,
+  rotas: Parameters<typeof simularApiLogado>[1] = {},
+  usuario: Usuario = SECRETARIA,
+) {
+  const api = simularApiLogado(usuario, {
+    [`GET /api/pacientes/${paciente.id}/atendimentos-por-mes`]: respostaJson(200, MESES),
     [`GET /api/pacientes/${paciente.id}`]: respostaJson(200, paciente),
     ...rotas,
   });
@@ -147,6 +165,66 @@ describe("detalhe do paciente", () => {
     expect(await screen.findByText("Paciente reativado.")).toBeTruthy();
     expect(chamadas(api)).toContain(`POST /api/pacientes/${ADULTO.id}/reativar`);
     expect(screen.getByRole("button", { name: "Desativar" })).toBeTruthy();
+  });
+});
+
+describe("detalhe do paciente: F8", () => {
+  it("o conteúdo fica num contêiner largo e o telefone aparece formatado (DF8-1, DF8-6)", async () => {
+    await abrirDetalhe({ ...ADULTO, telefone: "12945872589", contato_emergencia_nome: "Joana", contato_emergencia_telefone: "1245872589" });
+
+    expect(screen.getByTestId("conteudo").className).toContain("MuiContainer-maxWidthLg");
+    expect(screen.getByText("(12) 94587-2589")).toBeTruthy();
+    expect(screen.getByText("Joana, (12) 4587-2589")).toBeTruthy();
+  });
+
+  it("Desativar é um botão de texto vermelho, separado das outras ações (DF8-2)", async () => {
+    await abrirDetalhe(ADULTO);
+    const desativar = screen.getByRole("button", { name: "Desativar" });
+    expect(desativar.className).toContain("MuiButton-text");
+    expect(desativar.className).toContain("MuiButton-colorError");
+  });
+
+  it("a secretária vê os atendimentos por mês de todos os psicólogos (DF8-13)", async () => {
+    const api = await abrirDetalhe(ADULTO);
+    const secao = await screen.findByRole("region", { name: "Atendimentos por mês" });
+
+    expect(await within(secao).findByText("outubro de 2026")).toBeTruthy();
+    expect(within(secao).getByText("Últimos 12 meses.")).toBeTruthy();
+    // Cabeçalho mais 12 meses
+    expect(within(secao).getAllByRole("row")).toHaveLength(13);
+    const outubro = within(secao).getByText("outubro de 2026").closest("tr") as HTMLElement;
+    expect([...outubro.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["outubro de 2026", "3", "1", "2"]);
+    expect(within(secao).getByText("novembro de 2025")).toBeTruthy();
+    expect(chamadas(api)).toContain(`GET /api/pacientes/${ADULTO.id}/atendimentos-por-mes`);
+  });
+
+  it("o psicólogo vê a seção avisando que são só os atendimentos dele (DF8-13)", async () => {
+    await abrirDetalhe(ADULTO, {}, PSICOLOGA);
+    const secao = await screen.findByRole("region", { name: "Atendimentos por mês" });
+
+    expect(within(secao).getByText("Últimos 12 meses, só os seus atendimentos com este paciente.")).toBeTruthy();
+    expect(await within(secao).findByText("outubro de 2026")).toBeTruthy();
+  });
+
+  it("o administrador não vê a seção nem chama a rota (DF8-13)", async () => {
+    const api = await abrirDetalhe(ADULTO, {}, ADMIN);
+
+    expect(screen.queryByRole("region", { name: "Atendimentos por mês" })).toBeNull();
+    expect(chamadas(api)).not.toContain(`GET /api/pacientes/${ADULTO.id}/atendimentos-por-mes`);
+  });
+
+  it("o erro da rota aparece só na seção", async () => {
+    await abrirDetalhe(ADULTO, {
+      [`GET /api/pacientes/${ADULTO.id}/atendimentos-por-mes`]: respostaJson(403, {
+        detalhe: "Os atendimentos por mês são vistos só pela secretária e pelo psicólogo.",
+      }),
+    });
+    const secao = await screen.findByRole("region", { name: "Atendimentos por mês" });
+
+    expect(
+      await within(secao).findByText("Os atendimentos por mês são vistos só pela secretária e pelo psicólogo."),
+    ).toBeTruthy();
+    expect(screen.getByText("36 anos")).toBeTruthy();
   });
 });
 

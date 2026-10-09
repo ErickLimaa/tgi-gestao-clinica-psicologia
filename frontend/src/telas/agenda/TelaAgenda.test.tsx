@@ -200,7 +200,8 @@ describe("aviso do Google Calendar", () => {
       }),
     });
     fireEvent.click(await evento(/Maria Souza/));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Agendamento" })).getByRole("button", { name: "Cancelar pelo profissional" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Agendamento" })).getByRole("button", { name: "Mais ações" }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Cancelar pelo profissional" }));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: "Cancelar pelo profissional" })).getByRole("button", { name: "Cancelar agendamento" }),
     );

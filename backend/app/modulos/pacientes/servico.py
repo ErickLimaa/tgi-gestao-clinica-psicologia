@@ -7,6 +7,11 @@
 - Paciente nunca é excluído: existem desativar e reativar. Não se desativa
   paciente com agendamento futuro em aberto (D-E5-3).
 - Responsável é excluído de verdade, com auditoria.
+- Atendimentos por mês (F8, DF8-13): os últimos 12 meses, contados pelo status
+  do agendamento, sem dado clínico. A secretária vê todos os atendimentos do
+  paciente; o psicólogo, só os dele com o paciente, como no financeiro
+  (D-E8-2); o administrador recebe 403. É a única rota de pacientes fechada ao
+  administrador: as outras seguem a D-E5-2.
 - Toda alteração usa controle otimista por atualizado_em e grava auditoria
   na mesma transação.
 
@@ -21,11 +26,13 @@ repositório de outro, nunca o serviço, e assim não há import circular.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time, timedelta
+
+from app import config as modulo_config
 
 from app.base.repositorio import Linha
 from app.base.servico import ServicoBase
-from app.erros import Conflito, NaoEncontrado, RegraViolada
+from app.erros import AcessoNegado, Conflito, NaoEncontrado, RegraViolada
 from app.modulos.agenda.repositorio import RepositorioAgendamento
 from app.modulos.pacientes.repositorio import (
     CAMPOS_PACIENTE,
@@ -47,6 +54,12 @@ ENTIDADE_PACIENTE = "paciente"
 ENTIDADE_RESPONSAVEL = "responsavel_legal"
 
 MAIORIDADE = 18
+
+# Atendimentos por mês (F8, DF8-13)
+QUANTIDADE_DE_MESES = 12
+MENSAGEM_ATENDIMENTOS_SO_SECRETARIA_E_PSICOLOGO = (
+    "Os atendimentos por mês são vistos só pela secretária e pelo psicólogo."
+)
 
 MENSAGEM_MENOR_SEM_RESPONSAVEL = (
     "Paciente menor de 18 anos precisa de pelo menos um responsável legal no cadastro."
@@ -103,6 +116,31 @@ class ServicoPaciente(ServicoBase):
         self.exigir_autenticacao()
         paciente = self._buscar_paciente_ou_404(paciente_id)
         return {**paciente, "responsaveis": self.responsaveis.listar_por_paciente(paciente_id)}
+
+    def atendimentos_por_mes(self, paciente_id: str) -> list[dict]:
+        """Os últimos 12 meses, do mais recente para o mais antigo, incluindo o atual."""
+        usuario = self.exigir_autenticacao()
+        if usuario.perfil == "administrador":
+            raise AcessoNegado(MENSAGEM_ATENDIMENTOS_SO_SECRETARIA_E_PSICOLOGO)
+        self._buscar_paciente_ou_404(paciente_id)
+
+        cfg = modulo_config.config
+        meses = _ultimos_meses(hoje(), QUANTIDADE_DE_MESES)
+        de = datetime.combine(meses[-1], time(0), tzinfo=cfg.fuso)
+        proximo = (meses[0] + timedelta(days=32)).replace(day=1)
+        ate = datetime.combine(proximo, time(0), tzinfo=cfg.fuso)
+        psicologo_id = usuario.id if usuario.perfil == "psicologo" else None
+
+        contagem = {
+            f"{mes:%Y-%m}": {"realizados": 0, "faltas": 0, "cancelados": 0} for mes in meses
+        }
+        campo = {"realizado": "realizados", "falta": "faltas", "cancelado": "cancelados"}
+        for linha in self.agendamentos.contar_por_mes_do_paciente(
+            paciente_id, psicologo_id, de, ate, cfg.fuso_horario
+        ):
+            if linha["mes"] in contagem:
+                contagem[linha["mes"]][campo[linha["status"]]] += linha["total"]
+        return [{"mes": mes, **valores} for mes, valores in contagem.items()]
 
     def criar(self, dados: PacienteCriar) -> Linha:
         self.exigir_autenticacao()
@@ -269,3 +307,11 @@ class ServicoPaciente(ServicoBase):
         criado = self.responsaveis.inserir(paciente_id, dados.model_dump())
         self.registrar_auditoria("criar", ENTIDADE_RESPONSAVEL, str(criado["id"]))
         return criado
+
+
+def _ultimos_meses(dia: date, quantidade: int) -> list[date]:
+    """O primeiro dia de cada mês, do mês de `dia` para trás."""
+    meses = [dia.replace(day=1)]
+    while len(meses) < quantidade:
+        meses.append((meses[-1] - timedelta(days=1)).replace(day=1))
+    return meses

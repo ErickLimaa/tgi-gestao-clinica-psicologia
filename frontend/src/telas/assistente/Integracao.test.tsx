@@ -121,13 +121,31 @@ describe("reentrada depois de um 401 (DF7-7)", () => {
 
     const dialogo = await screen.findByRole("dialog", { name: "Entrar novamente" });
     expect(endereco()).toBe("/assistente");
+    // DF8-8: fora das telas clínicas, o texto fala em continuar, e não em salvar
+    expect(within(dialogo).getByText("Sua sessão expirou. Entre novamente para continuar.")).toBeTruthy();
+    expect(within(dialogo).queryByRole("button", { name: "Sair sem salvar" })).toBeNull();
     digitar("Senha", "Senha@12345", dialogo);
-    fireEvent.click(within(dialogo).getByRole("button", { name: "Entrar e salvar" }));
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Entrar e continuar" }));
 
     expect(await screen.findByText("Resposta 3.")).toBeTruthy();
     expect(screen.getByText("Resposta 1.")).toBeTruthy();
     expect(sessionStorage.getItem(CHAVE_TOKEN)).toBe("token-novo");
     expect(chamadas(api).filter((c) => c === PERGUNTAS)).toHaveLength(3);
+  });
+
+  it("Sair na reentrada do assistente sai direto, sem a confirmação de texto perdido (DF8-8)", async () => {
+    simularApiLogado(PSICOLOGA, {
+      [PERGUNTAS]: respostaJson(401, { detalhe: "Sua sessão expirou. Entre novamente." }),
+    });
+    renderizarAppComEndereco("/assistente");
+    fireEvent.change(await screen.findByLabelText("Pergunta"), { target: { value: "Primeira" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+
+    const dialogo = await screen.findByRole("dialog", { name: "Entrar novamente" });
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Sair" }));
+
+    await waitFor(() => expect(endereco()).toBe("/login"));
+    expect(screen.queryByText("Sair e perder o texto")).toBeNull();
   });
 });
 

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Request, status
 from app.base.servico import UsuarioLogado
 from app.db import Conexao
 from app.modulos.pacientes.schemas import (
+    AtendimentosDoMes,
     PacienteAlterar,
     PacienteCriar,
     PacienteDetalhe,
@@ -69,6 +70,18 @@ def obter(
 ):
     """Detalhe do paciente, com os responsáveis."""
     return _servico(conexao, usuario, request).obter(str(paciente_id))
+
+
+@router.get("/pacientes/{paciente_id}/atendimentos-por-mes", response_model=list[AtendimentosDoMes])
+def atendimentos_por_mes(
+    conexao: Conexao,
+    paciente_id: UUID,
+    request: Request,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+):
+    """Realizados, faltas e cancelados dos últimos 12 meses, pelo status do agendamento.
+    A secretária vê todos; o psicólogo, só os dele; o administrador recebe 403."""
+    return _servico(conexao, usuario, request).atendimentos_por_mes(str(paciente_id))
 
 
 @router.patch("/pacientes/{paciente_id}", response_model=PacienteResposta)

@@ -115,8 +115,31 @@ describe("cadastro de paciente", () => {
     expect(await screen.findByText(MENSAGEM_MENOR)).toBeTruthy();
     salvar();
 
-    expect(await screen.findAllByText(MENSAGEM_MENOR)).not.toHaveLength(0);
+    // DF8-5: o aviso aparece uma vez só, no topo
+    expect(await screen.findAllByText(MENSAGEM_MENOR)).toHaveLength(1);
     expect(chamadas(api).filter((c) => c.startsWith("POST"))).toEqual([]);
+  });
+
+  it("os campos do paciente e do responsável pedem ao navegador para não preencher (DF8-4)", async () => {
+    await abrirCadastro();
+    digitarData("data_nascimento", "03/05/2015");
+    await screen.findByText(MENSAGEM_MENOR);
+
+    const formulario = document.querySelector("form") as HTMLFormElement;
+    expect(formulario.getAttribute("autocomplete")).toBe("off");
+    const campos = [...formulario.querySelectorAll("input")].filter(
+      (entrada) => entrada.type !== "checkbox" && entrada.type !== "radio" && entrada.type !== "hidden" && !entrada.hasAttribute("aria-hidden"),
+    );
+    expect(campos.length).toBeGreaterThan(5);
+    for (const entrada of campos) {
+      expect(entrada.getAttribute("autocomplete"), entrada.id).toBe("nao-preencher");
+    }
+    // Os nomes não são os que o navegador reconhece (nome, telefone, cpf)
+    const nomes = [...formulario.querySelectorAll("input[name]")].map((entrada) => entrada.getAttribute("name") ?? "");
+    for (const nome of nomes.filter((n) => n.startsWith("campo-"))) {
+      expect(nome).not.toMatch(/nome|telefone|cpf|email/i);
+    }
+    expect(nomes.filter((n) => n.startsWith("campo-")).length).toBeGreaterThan(3);
   });
 
   it("maior de idade não mostra o aviso de menor", async () => {

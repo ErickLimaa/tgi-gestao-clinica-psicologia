@@ -313,6 +313,9 @@ Entre com o psicólogo e use o token no botão **Authorize**.
 | `{"texto": "Agende uma consulta para terça às 10h."}` | `funcao: "sugerir_agendamento"`, `dados.situacao: "paciente_nao_informado"`, sem `sugestao`, e o texto "Para sugerir o agendamento, cite o paciente com @ e informe o dia e o horário." |
 | `{"texto": "Qual o melhor tratamento para ansiedade?"}` | `resultado: "fora_escopo"`, `funcao: null` e o texto fixo "Só consigo ajudar com perguntas sobre agenda e finanças. Para agendar ou cancelar, cite o paciente com @ e informe o dia e o horário." |
 | `{"texto": "Marque @P1 na próxima segunda às 9h, presencial", "mencoes": {"P1": "<id do paciente>"}}` | `resultado: "pendente"` e `sugestao` com o nome do paciente e o `token` |
+| `{"texto": "Quantas faltas teve <nome e sobrenome de um paciente>?"}`, sem `@` | 422 no campo `texto`, "Use @ para citar o paciente. A pergunta não foi enviada ao serviço de IA."; nenhuma linha nova em `interacao_ia` e nada no console do servidor com o nome (DF8-9) |
+| `{"texto": "Quantos atendimentos realizei este mês?"}` | o `texto` fala dos realizados, e não da soma de todos os status (DF8-10) |
+| `{"texto": "Quantos cancelamentos tive este mês?"}` | `funcao: "resumo_atendimentos"`, contando também os cancelados pelo profissional (DF8-10) |
 
 **5. Aprove uma sugestão** com `POST /api/ia/sugestoes/{interacao_id}/aprovar`, copiando da
 resposta anterior o `token` e os dados da proposta:

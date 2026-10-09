@@ -25,6 +25,7 @@ import { criarSessao } from "../../api/clinico";
 import { useAuth } from "../../auth/ContextoAuth";
 import type { AgendamentoListado, Usuario } from "../../api/tipos";
 import { DialogoConfirmacao } from "../../componentes/DialogoConfirmacao";
+import { MenuDeAcoes } from "../../componentes/MenuDeAcoes";
 import { FUSO_CLINICA } from "../../utilitarios/datas";
 import { NomePaciente } from "../pacientes/NomePaciente";
 import { DialogoDecisaoCobranca, DialogoRealizado } from "./DialogosCobranca";
@@ -55,6 +56,10 @@ interface Props {
   aoConcluir: (resultado: ResultadoOperacao) => void;
   aoFechar: () => void;
 }
+
+/** Visíveis como botão cheio; Editar fica com contorno; o resto vai para "Mais ações". */
+const PRINCIPAIS: Botao[] = ["confirmar", "realizado"];
+const NO_MENU: Botao[] = ["falta", "cancelar_paciente", "cancelar_profissional"];
 
 type Aberto = "cancelar_profissional" | "realizado" | TipoDecisao | null;
 
@@ -193,17 +198,30 @@ export function DialogoDetalheAgendamento({
               Abrir sessão
             </Button>
           )}
-          {botoes.map((botao) => (
-            <Button
-              key={botao}
-              onClick={() => clicar(botao)}
-              disabled={ocupado}
-              color={botao.startsWith("cancelar") || botao === "falta" ? "error" : "primary"}
-              variant={botao === "realizado" || botao === "confirmar" ? "contained" : "outlined"}
-            >
-              {ROTULO_BOTAO[botao]}
+          {/* DF8-3: as ações principais da situação visíveis (cheias), Editar com
+              contorno e o resto no "Mais ações". Quem vê cada uma não muda. */}
+          {botoes
+            .filter((botao) => PRINCIPAIS.includes(botao))
+            .map((botao) => (
+              <Button key={botao} variant="contained" onClick={() => clicar(botao)} disabled={ocupado}>
+                {ROTULO_BOTAO[botao]}
+              </Button>
+            ))}
+          {botoes.includes("editar") && (
+            <Button variant="outlined" onClick={() => clicar("editar")} disabled={ocupado}>
+              {ROTULO_BOTAO.editar}
             </Button>
-          ))}
+          )}
+          <MenuDeAcoes
+            disabled={ocupado}
+            acoes={botoes
+              .filter((botao) => NO_MENU.includes(botao))
+              .map((botao) => ({
+                rotulo: ROTULO_BOTAO[botao],
+                aoEscolher: () => clicar(botao),
+                perigosa: botao !== "falta",
+              }))}
+          />
           <Button onClick={aoFechar} disabled={ocupado}>
             Fechar
           </Button>

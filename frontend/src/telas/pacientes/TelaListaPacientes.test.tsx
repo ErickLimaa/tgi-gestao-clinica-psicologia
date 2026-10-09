@@ -38,13 +38,14 @@ afterEach(() => {
 
 describe("lista de pacientes", () => {
   it("abre com os ativos, mostra nascimento com idade, telefone e situação, e não mostra o CPF", async () => {
-    const api = abrirLista({ "GET /api/pacientes": respostaJson(200, [ADULTO, MENOR]) });
+    const api = abrirLista({ "GET /api/pacientes": respostaJson(200, [ADULTO, { ...MENOR, telefone: "11999990000" }]) });
 
     const tabela = await screen.findByRole("table", { name: "Pacientes" });
     expect(listagens(api)).toEqual(["GET /api/pacientes?ativo=true"]);
     expect(within(tabela).getByText("Maria Souza")).toBeTruthy();
     expect(within(tabela).getByText("15/03/1990 (36 anos)")).toBeTruthy();
     expect(within(tabela).getByText("03/05/2015 (11 anos)")).toBeTruthy();
+    // DF8-6: o telefone gravado só com dígitos aparece formatado
     expect(within(tabela).getAllByText("(11) 99999-0000")).toHaveLength(2);
     expect(within(tabela).getAllByText("Ativo")).toHaveLength(2);
     // DF2-3: nem com máscara nem só com dígitos

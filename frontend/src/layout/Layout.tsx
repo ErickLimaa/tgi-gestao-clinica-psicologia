@@ -4,6 +4,7 @@ import {
   AppBar,
   Box,
   Button,
+  Container,
   Divider,
   Drawer,
   IconButton,
@@ -175,9 +176,12 @@ export function Layout() {
       <Box component="main" sx={{ flexGrow: 1, p: 3, minWidth: 0 }}>
         <Toolbar />
         {/* O menu e a barra ficam enquanto o pedaço da tela é baixado. */}
-        <Suspense fallback={<CarregandoTela />}>
-          <Outlet />
-        </Suspense>
+        {/* DF8-1: conteúdo centralizado, com largura máxima de cerca de 1200 px. */}
+        <Container maxWidth="lg" disableGutters data-testid="conteudo">
+          <Suspense fallback={<CarregandoTela />}>
+            <Outlet />
+          </Suspense>
+        </Container>
       </Box>
     </Box>
   );

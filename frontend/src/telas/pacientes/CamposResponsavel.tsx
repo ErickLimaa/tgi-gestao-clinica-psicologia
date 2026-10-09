@@ -4,6 +4,8 @@
 
 import { Grid, MenuItem, TextField } from "@mui/material";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
+
+import { semPreenchimento, VALOR_SEM_PREENCHIMENTO } from "../../utilitarios/semPreenchimento";
 import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 
@@ -100,6 +102,7 @@ export function CamposResponsavel({ idBase, valor, aoMudar, erros }: Props) {
           onChange={(evento) => mudar("nome", evento.target.value)}
           error={Boolean(erros.nome)}
           helperText={erros.nome}
+          slotProps={{ htmlInput: semPreenchimento(`${idBase}-nome`) }}
         />
       </Grid>
       <Grid size={{ xs: 12, sm: 4 }}>
@@ -131,6 +134,7 @@ export function CamposResponsavel({ idBase, valor, aoMudar, erros }: Props) {
           onChange={(evento) => mudar("telefone", evento.target.value)}
           error={Boolean(erros.telefone)}
           helperText={erros.telefone}
+          slotProps={{ htmlInput: semPreenchimento(`${idBase}-telefone`) }}
         />
       </Grid>
       <Grid size={{ xs: 12, sm: 4 }}>
@@ -142,7 +146,7 @@ export function CamposResponsavel({ idBase, valor, aoMudar, erros }: Props) {
           onChange={(evento) => mudar("cpf", mascararCpf(evento.target.value))}
           error={Boolean(erros.cpf)}
           helperText={erros.cpf}
-          slotProps={{ htmlInput: { inputMode: "numeric", autoComplete: "off" } }}
+          slotProps={{ htmlInput: { inputMode: "numeric", ...semPreenchimento(`${idBase}-cpf`) } }}
         />
       </Grid>
       <Grid size={{ xs: 12, sm: 4 }}>
@@ -154,6 +158,7 @@ export function CamposResponsavel({ idBase, valor, aoMudar, erros }: Props) {
             textField: {
               id: `${idBase}-autorizacao`,
               name: `${idBase}-autorizacao`,
+              slotProps: { htmlInput: { autoComplete: VALOR_SEM_PREENCHIMENTO } },
               fullWidth: true,
               error: Boolean(erros.autorizacao_atendimento_em),
               helperText: erros.autorizacao_atendimento_em,

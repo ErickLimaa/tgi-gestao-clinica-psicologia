@@ -33,6 +33,7 @@ import { listarPacientes } from "../../api/pacientes";
 import type { Paciente } from "../../api/tipos";
 import { useValorComAtraso } from "../../utilitarios/atraso";
 import { formatarData } from "../../utilitarios/datas";
+import { formatarTelefone } from "../../utilitarios/telefone";
 import { NomePaciente } from "./NomePaciente";
 import { ChipSituacao, textoIdade } from "./TelaDetalhePaciente";
 
@@ -170,7 +171,7 @@ export function TelaListaPacientes() {
                       <TableCell sx={{ whiteSpace: "nowrap" }}>
                         {formatarData(paciente.data_nascimento)} ({textoIdade(paciente.data_nascimento)})
                       </TableCell>
-                      <TableCell>{paciente.telefone}</TableCell>
+                      <TableCell sx={{ whiteSpace: "nowrap" }}>{formatarTelefone(paciente.telefone)}</TableCell>
                       <TableCell>
                         <ChipSituacao ativo={paciente.ativo} />
                       </TableCell>

@@ -92,6 +92,15 @@ def contato_emergencia_coerente(nome: str | None, telefone: str | None) -> bool:
 # --------------------------------------------------------------------------
 
 
+class AtendimentosDoMes(BaseModel):
+    """Contagem de um mês no detalhe do paciente (F8, DF8-13). Mês como "2026-10"."""
+
+    mes: str
+    realizados: int
+    faltas: int
+    cancelados: int
+
+
 class ResponsavelCriar(BaseModel):
     nome: str
     cpf: str | None = None

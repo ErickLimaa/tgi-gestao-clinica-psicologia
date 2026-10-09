@@ -65,7 +65,8 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   Google pela tela), a `0.20.0`, e a F7 (assistente de IA no frontend), a `0.21.0`, com
   os ajustes do teste real com o Groq (períodos, aviso e termos) na `0.21.1`, a nova
   frase fixa de fora de escopo na `0.21.2` e o filtro por paciente nas funções da IA na
-  `0.22.0`.
+  `0.22.0`, e a F8 (ajustes visuais e do assistente, com o nome sem `@` recusado e os
+  atendimentos por mês do paciente), a `0.23.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -443,9 +444,10 @@ explicando o problema que resolve e o impacto na complexidade.
   sete funções com uma conexão que anota o SQL e confere que nenhuma tabela clínica é lida.
 - **Regra H (nova).** A pergunta tem no máximo 500 caracteres (422), por causa do limite
   de tokens por minuto do Groq.
-- **Limitação conhecida:** se o usuário digitar o nome do paciente por extenso, sem usar a
-  menção com `@`, esse texto vai ao modelo. A retenção zero de dados ativada no Groq reduz
-  o risco, mas não o elimina.
+- **Limitação conhecida (reduzida na F8, DF8-9):** se o usuário digitar o nome do paciente
+  por extenso, sem usar a menção com `@`, a pergunta é recusada antes de ir ao modelo.
+  Continua indo ao modelo o que não chega a duas palavras seguidas de um nome, como o
+  nome social de uma palavra só. A retenção zero de dados ativada no Groq reduz o risco.
 - **Teste manual:** o Groq aceitou `parallel_tool_calls: false` no `gpt-oss-120b`, e a
   resposta trouxe a contagem certa. A recusa de duas funções continua também pelo backend.
 - **Pontos em aberto, para decisão do Erick:** funções novas, uso pela secretária,
@@ -662,6 +664,32 @@ A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/202
   o modelo não é chamado de novo, e o registro fica `consulta_gestao` / `respondido`, com
   a função preenchida.
 
+### Decisões da F8 no backend (ajustes do assistente e atendimentos por mês)
+
+- **DF8-9. Nome sem `@` recusado.** Em `perguntar`, depois da checagem das menções e antes
+  do `efetivar()`, o serviço lê os nomes de todos os pacientes, ativos e inativos
+  (`RepositorioPaciente.listar_nomes`, nome completo e social), e compara em Python, com as
+  funções puras de `app/modulos/ia/nomes.py`: sem acento e sem diferença de maiúsculas,
+  palavras de até 2 letras ignoradas, recusa quando a pergunta tem duas palavras seguidas
+  de algum nome. Os marcadores `@P1` saem antes. Achou: 422 (`RegraViolada`) no campo
+  `texto`, "Use @ para citar o paciente. A pergunta não foi enviada ao serviço de IA.". O
+  Groq não é chamado, nada é gravado em `interacao_ia` e o nome não vai para o log.
+  **Limitação conhecida:** nome social de uma palavra só não é bloqueado, porque uma
+  palavra sozinha não bloqueia (para não recusar perguntas com palavras comuns). O mesmo
+  vale para quem digita só o primeiro nome.
+- **DF8-10. Instrução de sistema:** `REGRA_ATENDIMENTOS_REALIZADOS` (atendimentos são os
+  realizados) e `REGRA_CANCELAMENTOS` (cancelamentos em geral pela `resumo_atendimentos`;
+  `faltas_no_periodo` só para faltas e cancelamentos pelo paciente), em `ia/funcoes.py`,
+  com as descrições das duas funções ajustadas.
+- **DF8-13. Atendimentos por mês:** `GET /api/pacientes/{id}/atendimentos-por-mes`, os
+  últimos 12 meses, do mais recente para o mais antigo, com `mes` (`AAAA-MM`, no fuso da
+  clínica), `realizados`, `faltas` e `cancelados`, pelo status do agendamento
+  (`RepositorioAgendamento.contar_por_mes_do_paciente`), sem tabela clínica; mês sem
+  atendimento vem com zeros. Secretária: todos os atendimentos do paciente. Psicólogo: só
+  os dele com o paciente, como no financeiro (D-E8-2). Administrador: 403. Paciente
+  inexistente: 404. **Exceção à D-E5-2**, decidida pelo Erick: as outras rotas de pacientes
+  continuam abertas a qualquer usuário logado.
+
 ### Decisões da F3 no backend (agenda no frontend)
 
 - **DF3-6.** Só a listagem de agendamentos traz o nome do paciente
@@ -822,6 +850,18 @@ de edição só envia `fim` se a duração mudar. O cancelamento reaproveita o
 tratados pelo `codigo` (`tipoDoConflito`, em `api/ia.ts`). As chamadas da IA usam
 `semSairNo401` e o `comReentrada`: o 401 abre a reentrada, e a conversa continua. Sair da
 tela com sugestão pendente pede confirmação (`useBlocker`).
+
+**F8 (ajustes visuais e do assistente, decisões na seção 16 do plano):** o `Layout` põe
+toda tela num `Container` `maxWidth="lg"`, e as telas não fixam largura própria; o
+assistente fica em 900 px. Ações destrutivas em texto vermelho, separadas; ações
+secundárias de diálogo e de linha ficam no `componentes/MenuDeAcoes.tsx` ("Mais ações" no
+agendamento, "Ações de <nome>" nos usuários). A reentrada segue a tela: as clínicas usam
+`useReentradaClinica()` ("Entrar e salvar"); as outras, "Entrar e continuar". Campos do
+paciente e do responsável com `semPreenchimento` (`utilitarios/semPreenchimento.ts`), para
+o navegador não sugerir dados de quem usa o computador. Telefone exibido por
+`utilitarios/telefone.ts`. No assistente, o 422 no campo `texto` (nome sem `@`) devolve a
+pergunta ao campo, com o `detalhe` abaixo; "Agendar" nos horários livres abre a agenda
+pelo `EstadoAgenda.novoInicio`, nunca pelo endereço; a conversa vazia mostra exemplos.
 
 **Tela de retorno depois do login:** só na memória do `ContextoAuth`. Guardada na sessão
 expirada e na saída por inatividade, com o id do usuário, e usada só se o login seguinte

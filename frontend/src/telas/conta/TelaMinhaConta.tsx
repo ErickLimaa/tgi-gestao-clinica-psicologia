@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert, Box, Button, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Grid, Paper, Stack, Typography } from "@mui/material";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { trocarPropriaSenha } from "../../api/usuarios";
@@ -115,11 +115,13 @@ export function TelaMinhaConta() {
     return null;
   }
   return (
-    <Box sx={{ maxWidth: 560 }}>
+    <Box>
       <Typography variant="h4" component="h1" sx={{ mb: 3 }}>
         Minha conta
       </Typography>
-      <Stack spacing={3}>
+      {/* DF8-1: dados à esquerda e troca de senha à direita, a partir de telas médias. */}
+      <Grid container spacing={3}>
+        <Grid size={{ xs: 12, md: 5 }}>
         <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack spacing={2}>
             <Dado rotulo="Nome" valor={usuario.nome} />
@@ -131,8 +133,11 @@ export function TelaMinhaConta() {
             {usuario.crp && <Dado rotulo="CRP" valor={usuario.crp} />}
           </Stack>
         </Paper>
-        <TrocaDeSenha />
-      </Stack>
+        </Grid>
+        <Grid size={{ xs: 12, md: 7 }}>
+          <TrocaDeSenha />
+        </Grid>
+      </Grid>
     </Box>
   );
 }

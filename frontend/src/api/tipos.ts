@@ -521,6 +521,15 @@ export type SugestaoIa =
   | { tipo: "agendamento"; proposta: PropostaAgendamentoIa; token: string; expira_em: string }
   | { tipo: "cancelamento"; proposta: PropostaCancelamentoIa; token: string; expira_em: string };
 
+/** AtendimentosDoMes, de GET /api/pacientes/{id}/atendimentos-por-mes (F8, DF8-13). */
+export interface AtendimentosDoMes {
+  /** "2026-10" */
+  mes: string;
+  realizados: number;
+  faltas: number;
+  cancelados: number;
+}
+
 /** RespostaPergunta. `funcao` diz como mostrar os `dados` (F7). */
 export interface RespostaIa {
   interacao_id: string;

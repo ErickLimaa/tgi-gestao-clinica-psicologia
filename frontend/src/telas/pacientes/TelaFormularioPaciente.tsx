@@ -36,6 +36,7 @@ import { useMensagens } from "../../componentes/Mensagens";
 import { cpfIncompleto, cpfParaApi, formatarCpf, mascararCpf, MENSAGEM_CPF_INCOMPLETO } from "../../utilitarios/cpf";
 import { dataParaApi, hojeNaClinica, idadeHoje } from "../../utilitarios/datas";
 import { valorParaApi, valorParaCampo } from "../../utilitarios/dinheiro";
+import { semPreenchimento, VALOR_SEM_PREENCHIMENTO } from "../../utilitarios/semPreenchimento";
 import {
   CamposResponsavel,
   conferirResponsavel,
@@ -314,11 +315,13 @@ export function TelaFormularioPaciente() {
       onChange={(evento) => mudar(campo, evento.target.value)}
       error={Boolean(erroDo(campo))}
       helperText={erroDo(campo)}
+      slotProps={{ htmlInput: semPreenchimento(campo) }}
     />
   );
 
   return (
-    <Box component="form" onSubmit={enviar} noValidate sx={{ maxWidth: 900 }}>
+    // DF8-4: sem o preenchimento automático do navegador em nenhum campo do paciente.
+    <Box component="form" onSubmit={enviar} noValidate autoComplete="off">
       <Typography variant="h4" component="h1" gutterBottom>
         {titulo}
       </Typography>
@@ -327,7 +330,11 @@ export function TelaFormularioPaciente() {
         {aviso && <Alert severity="warning">{aviso}</Alert>}
         {mensagemTopo && <Alert severity="error">{mensagemTopo}</Alert>}
         {erroApi && <Alert severity="error">{erroApi.detalhe}</Alert>}
-        {!editando && menor && !faltaResponsavel && <Alert severity="info">{MENSAGEM_MENOR}</Alert>}
+        {/* DF8-5: o aviso de menor aparece uma vez só: em vermelho no topo depois de
+            tentar salvar, ou em azul antes disso. */}
+        {!editando && menor && !faltaResponsavel && mensagemTopo !== MENSAGEM_MENOR && (
+          <Alert severity="info">{MENSAGEM_MENOR}</Alert>
+        )}
       </Stack>
 
       <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
@@ -344,6 +351,7 @@ export function TelaFormularioPaciente() {
                 textField: {
                   id: "data_nascimento",
                   name: "data_nascimento",
+                  slotProps: { htmlInput: { autoComplete: VALOR_SEM_PREENCHIMENTO } },
                   required: true,
                   fullWidth: true,
                   error: Boolean(erroDo("data_nascimento")),
@@ -361,7 +369,7 @@ export function TelaFormularioPaciente() {
               onChange={(evento) => mudar("cpf", mascararCpf(evento.target.value))}
               error={Boolean(erroDo("cpf"))}
               helperText={erroDo("cpf")}
-              slotProps={{ htmlInput: { inputMode: "numeric", autoComplete: "off" } }}
+              slotProps={{ htmlInput: { inputMode: "numeric", ...semPreenchimento("cpf") } }}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 4 }}>{campoTexto("telefone", "Telefone", { required: true })}</Grid>
@@ -377,7 +385,7 @@ export function TelaFormularioPaciente() {
               helperText={erroDo("valor_sessao_acordado") ?? "Em reais, como 150 ou 150,50."}
               slotProps={{
                 input: { startAdornment: <Typography sx={{ mr: 1 }} color="text.secondary">R$</Typography> },
-                htmlInput: { inputMode: "decimal" },
+                htmlInput: { inputMode: "decimal", ...semPreenchimento("valor_sessao_acordado") },
               }}
             />
           </Grid>
@@ -401,7 +409,7 @@ export function TelaFormularioPaciente() {
             <Typography variant="h6" component="h2" gutterBottom>
               Responsáveis legais
             </Typography>
-            {faltaResponsavel && (
+            {faltaResponsavel && mensagemTopo !== MENSAGEM_MENOR && (
               <Alert severity="error" sx={{ mb: 2 }}>
                 {MENSAGEM_MENOR}
               </Alert>

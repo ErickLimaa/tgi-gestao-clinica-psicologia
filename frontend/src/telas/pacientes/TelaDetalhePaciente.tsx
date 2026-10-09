@@ -38,6 +38,8 @@ import { useMensagens } from "../../componentes/Mensagens";
 import { formatarCpf } from "../../utilitarios/cpf";
 import { formatarData, formatarDataHora, idadeHoje } from "../../utilitarios/datas";
 import { formatarDinheiro } from "../../utilitarios/dinheiro";
+import { formatarTelefone } from "../../utilitarios/telefone";
+import { AtendimentosPorMes } from "./AtendimentosPorMes";
 import { DialogoResponsavel } from "./DialogoResponsavel";
 import { NomePaciente } from "./NomePaciente";
 import { ROTULO_VINCULO } from "./vinculos";
@@ -163,11 +165,11 @@ export function TelaDetalhePaciente() {
 
   const contato =
     paciente.contato_emergencia_nome && paciente.contato_emergencia_telefone
-      ? `${paciente.contato_emergencia_nome}, ${paciente.contato_emergencia_telefone}`
+      ? `${paciente.contato_emergencia_nome}, ${formatarTelefone(paciente.contato_emergencia_telefone)}`
       : null;
 
   return (
-    <Box sx={{ maxWidth: 900 }}>
+    <Box>
       <Button component={LinkDoRoteador} to="/pacientes" sx={{ mb: 2 }}>
         Voltar para a lista
       </Button>
@@ -216,7 +218,8 @@ export function TelaDetalhePaciente() {
             Editar
           </Button>
           {paciente.ativo ? (
-            <Button variant="outlined" color="error" onClick={() => abrirConfirmacao({ tipo: "desativar" })}>
+            // DF8-2: ação destrutiva em texto vermelho, separada das outras.
+            <Button color="error" onClick={() => abrirConfirmacao({ tipo: "desativar" })} sx={{ ml: { sm: 2 } }}>
               Desativar
             </Button>
           ) : (
@@ -238,13 +241,20 @@ export function TelaDetalhePaciente() {
         </Typography>
         <Box
           component="dl"
-          sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "220px 1fr" }, columnGap: 2, rowGap: 1, m: 0 }}
+          // DF8-1: dados em duas colunas a partir de telas médias.
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", sm: "200px 1fr", md: "200px 1fr 200px 1fr" },
+            columnGap: 2,
+            rowGap: 1,
+            m: 0,
+          }}
         >
           <Dado rotulo="Nome completo">{paciente.nome_completo}</Dado>
           <Dado rotulo="Nome social">{paciente.nome_social}</Dado>
           <Dado rotulo="Data de nascimento">{formatarData(paciente.data_nascimento)}</Dado>
           <Dado rotulo="CPF">{paciente.cpf && formatarCpf(paciente.cpf)}</Dado>
-          <Dado rotulo="Telefone">{paciente.telefone}</Dado>
+          <Dado rotulo="Telefone">{formatarTelefone(paciente.telefone)}</Dado>
           <Dado rotulo="E-mail">{paciente.email}</Dado>
           <Dado rotulo="Contato de emergência">{contato}</Dado>
           <Dado rotulo="Valor da sessão acordado">
@@ -283,7 +293,7 @@ export function TelaDetalhePaciente() {
                   <TableRow key={responsavel.id}>
                     <TableCell>{responsavel.nome}</TableCell>
                     <TableCell>{ROTULO_VINCULO[responsavel.vinculo]}</TableCell>
-                    <TableCell>{responsavel.telefone}</TableCell>
+                    <TableCell>{formatarTelefone(responsavel.telefone)}</TableCell>
                     <TableCell>{responsavel.cpf ? formatarCpf(responsavel.cpf) : "-"}</TableCell>
                     <TableCell>
                       {responsavel.autorizacao_atendimento_em
@@ -311,6 +321,13 @@ export function TelaDetalhePaciente() {
           </TableContainer>
         )}
       </Paper>
+
+      {/* DF8-13: só para a secretária e o psicólogo (o backend recusa o administrador). */}
+      {(usuario?.perfil === "secretaria" || usuario?.perfil === "psicologo") && (
+        <Box sx={{ mt: 3 }}>
+          <AtendimentosPorMes pacienteId={paciente.id} soOsMeus={usuario.perfil === "psicologo"} />
+        </Box>
+      )}
 
       <DialogoConfirmacao
         aberto={confirmacao !== null}

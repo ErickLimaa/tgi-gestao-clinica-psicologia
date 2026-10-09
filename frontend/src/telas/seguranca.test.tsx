@@ -85,7 +85,8 @@ describe("segurança das telas de administração", () => {
     fireEvent.click(within(novo).getByRole("button", { name: "Salvar" }));
     await screen.findByText("Usuário criado, com senha provisória.");
     anotar();
-    fireEvent.click(screen.getByRole("button", { name: `Redefinir a senha de ${admin.nome}` }));
+    fireEvent.click(screen.getByRole("button", { name: `Ações de ${admin.nome}` }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Redefinir senha" }));
     const redefinir = await screen.findByRole("dialog", { name: "Redefinir senha" });
     fireEvent.change(within(redefinir).getByLabelText("Senha provisória"), { target: { value: SENHAS[3] } });
     fireEvent.change(within(redefinir).getByLabelText("Confirmar senha provisória"), { target: { value: SENHAS[3] } });

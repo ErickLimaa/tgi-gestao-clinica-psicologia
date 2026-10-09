@@ -28,7 +28,7 @@ import { aplicarEdicao, buscaEmAndamento, inserirMencao, montarEnvio, nomePrinci
 
 export const LIMITE_PERGUNTA = 500;
 export const AVISO_NOMES_SEM_ARROBA =
-  "Use @ para citar um paciente. Nomes digitados sem @ são enviados ao serviço de IA.";
+  "Use @ para citar um paciente. Nomes digitados sem @ são recusados.";
 
 export interface ValorDoCampo {
   texto: string;
@@ -46,6 +46,8 @@ interface Props {
   aoMudar: (valor: ValorDoCampo) => void;
   aoEnviar: () => void;
   enviando: boolean;
+  /** Recusa do backend no campo, como o nome sem @ (DF8-9). */
+  erro?: string | null;
 }
 
 // Mesmas medidas no textarea e no espelho, para o destaque cair no lugar.
@@ -104,7 +106,7 @@ function Espelho({ valor, desloca }: { valor: ValorDoCampo; desloca: number }) {
   );
 }
 
-export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando }: Props) {
+export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando, erro = null }: Props) {
   const idBase = useId();
   const idCampo = `${idBase}-pergunta`;
   const idLista = `${idBase}-pacientes`;
@@ -122,6 +124,7 @@ export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando }: Props) {
   const envio = montarEnvio(valor.texto, valor.mencoes);
   const tamanho = envio.texto.length;
   const passou = tamanho > LIMITE_PERGUNTA;
+  const invalido = passou || Boolean(erro);
   const listaAberta = busca !== null;
 
   useLayoutEffect(() => {
@@ -236,10 +239,10 @@ export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando }: Props) {
             position: "relative",
             flexGrow: 1,
             border: 1,
-            borderColor: passou ? "error.main" : "divider",
+            borderColor: invalido ? "error.main" : "divider",
             borderRadius: 1,
             bgcolor: "background.paper",
-            "&:focus-within": { borderColor: passou ? "error.main" : "primary.main", boxShadow: 1 },
+            "&:focus-within": { borderColor: invalido ? "error.main" : "primary.main", boxShadow: 1 },
           }}
         >
           <Espelho valor={valor} desloca={rolagem} />
@@ -254,12 +257,12 @@ export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando }: Props) {
             onScroll={(evento) => setRolagem((evento.target as HTMLTextAreaElement).scrollTop)}
             onBlur={() => setTimeout(() => setBusca(null), 150)}
             placeholder="Pergunte sobre a sua agenda ou as suas finanças."
-            aria-describedby={`${idBase}-contador ${idBase}-aviso`}
+            aria-describedby={`${erro ? `${idBase}-erro ` : ""}${idBase}-contador ${idBase}-aviso`}
             aria-autocomplete="list"
             aria-controls={listaAberta ? idLista : undefined}
             aria-expanded={listaAberta}
             aria-activedescendant={listaAberta && opcoes[ativa] ? `${idLista}-${ativa}` : undefined}
-            aria-invalid={passou}
+            aria-invalid={invalido}
             sx={{
               ...MEDIDAS,
               position: "relative",
@@ -326,6 +329,11 @@ export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando }: Props) {
           )}
         </Paper>
       </Popper>
+      {erro && (
+        <Typography id={`${idBase}-erro`} role="alert" variant="body2" color="error" sx={{ mt: 0.5 }}>
+          {erro}
+        </Typography>
+      )}
       <Box sx={{ display: "flex", justifyContent: "space-between", gap: 2, mt: 0.5, flexWrap: "wrap" }}>
         <Typography id={`${idBase}-aviso`} variant="body2" color="text.secondary">
           {AVISO_NOMES_SEM_ARROBA}

@@ -11,6 +11,7 @@ import {
   Box,
   Button,
   Chip,
+  Grid,
   CircularProgress,
   Paper,
   Stack,
@@ -28,7 +29,7 @@ import { alterarProntuario, obterProntuarioDoPaciente, reabrirProntuario } from 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { obterPaciente } from "../../api/pacientes";
 import type { PacienteDetalhe, Prontuario } from "../../api/tipos";
-import { useAuth } from "../../auth/ContextoAuth";
+import { useReentradaClinica } from "../../auth/ContextoAuth";
 import { ProtecaoDeTexto } from "../../auth/ProtecaoDeTexto";
 import { useMensagens } from "../../componentes/Mensagens";
 import { formatarData, formatarDataHora } from "../../utilitarios/datas";
@@ -54,7 +55,7 @@ function textosDe(prontuario: Prontuario): Textos {
 
 export function TelaProntuario() {
   const { id: pacienteId } = useParams() as { id: string };
-  const { comReentrada } = useAuth();
+  const comReentrada = useReentradaClinica();
   const { sucesso } = useMensagens();
   const navegar = useNavigate();
   const [paciente, setPaciente] = useState<PacienteDetalhe | null>(null);
@@ -222,7 +223,7 @@ export function TelaProntuario() {
 
   if (semProntuario || !prontuario) {
     return (
-      <Box sx={{ maxWidth: 900 }}>
+      <Box>
         {cabecalho}
         <Alert severity="info">{SEM_PRONTUARIO}</Alert>
       </Box>
@@ -230,7 +231,7 @@ export function TelaProntuario() {
   }
 
   return (
-    <Box sx={{ maxWidth: 900 }}>
+    <Box>
       <ProtecaoDeTexto sujo={sujo} />
       {cabecalho}
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 2, flexWrap: "wrap" }}>
@@ -242,21 +243,13 @@ export function TelaProntuario() {
         />
         <Typography color="text.secondary">Aberto em {formatarData(prontuario.data_abertura)}</Typography>
         <Box sx={{ flexGrow: 1 }} />
-        {emAcompanhamento ? (
-          <Button variant="outlined" color="error" onClick={() => setEncerrando(true)} disabled={sujo}>
-            Encerrar
-          </Button>
-        ) : (
+        {/* DF8-2: o "Encerrar" saiu do topo; vai para o fim da página. */}
+        {!emAcompanhamento && (
           <Button variant="contained" onClick={reabrir}>
             Reabrir
           </Button>
         )}
       </Stack>
-      {emAcompanhamento && sujo && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Salve as alterações antes de encerrar.
-        </Typography>
-      )}
 
       <Stack spacing={2} sx={{ mb: 2 }}>
         {versaoMaisNova && (
@@ -269,7 +262,10 @@ export function TelaProntuario() {
         {erro && <Alert severity="error">{erro}</Alert>}
       </Stack>
 
-      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+      {/* DF8-1: campos clínicos à esquerda; sessões e encerramentos à direita, em telas largas. */}
+      <Grid container spacing={3}>
+      <Grid size={{ xs: 12, md: 8 }}>
+      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
         <Stack spacing={2}>
           <TextField
             id="prontuario-demanda"
@@ -297,8 +293,11 @@ export function TelaProntuario() {
           )}
         </Stack>
       </Paper>
+      </Grid>
 
-      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+      <Grid size={{ xs: 12, md: 4 }}>
+      <Stack spacing={3}>
+      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
         <Typography variant="h6" component="h2" gutterBottom>
           Sessões
         </Typography>
@@ -351,6 +350,23 @@ export function TelaProntuario() {
           </Stack>
         )}
       </Paper>
+      </Stack>
+      </Grid>
+      </Grid>
+
+      {/* DF8-2: ação destrutiva numa área separada, no fim da página, com confirmação. */}
+      {emAcompanhamento && (
+        <Box role="region" aria-label="Encerrar prontuário" sx={{ mt: 4, pt: 2, borderTop: 1, borderColor: "divider" }}>
+          <Button color="error" onClick={() => setEncerrando(true)} disabled={sujo}>
+            Encerrar prontuário
+          </Button>
+          {sujo && (
+            <Typography variant="body2" color="text.secondary">
+              Salve as alterações antes de encerrar.
+            </Typography>
+          )}
+        </Box>
+      )}
 
       {encerrando && (
         <DialogoEncerrar

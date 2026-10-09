@@ -98,6 +98,19 @@ REGRA_SEM_TERMO_TECNICO = (
     '"citar o paciente com @".'
 )
 
+# Achados no teste real (F8, DF8-10).
+REGRA_ATENDIMENTOS_REALIZADOS = (
+    "Quando a pergunta falar em atendimentos, conte os realizados: diga quantos foram "
+    "realizados e, se fizer sentido, quantos estavam agendados no total no período. "
+    "Agendados, confirmados, cancelados e faltas não são atendimentos realizados."
+)
+
+REGRA_CANCELAMENTOS = (
+    "Para cancelamentos em geral, use resumo_atendimentos, que conta todos os cancelados, "
+    "pelo paciente e pelo profissional. Use faltas_no_periodo só para faltas e para "
+    "cancelamentos feitos pelo paciente."
+)
+
 REGRA_PERIODOS = (
     "Quando a pergunta falar em hoje, esta semana, semana passada, semana que vem, este mês "
     "ou mês passado, use exatamente as datas da lista de períodos."
@@ -139,6 +152,8 @@ def instrucao_de_sistema(hoje: date, fuso_horario: str) -> str:
         f"- {REGRA_PERIODOS}\n"
         f"- {REGRA_PACIENTE_NO_PARAMETRO}\n"
         f"- {REGRA_SUGESTAO_SEMPRE}\n"
+        f"- {REGRA_ATENDIMENTOS_REALIZADOS}\n"
+        f"- {REGRA_CANCELAMENTOS}\n"
         f"- {REGRA_SEM_TERMO_TECNICO}\n"
         "- Para responder, use sempre uma das funções disponíveis, uma única vez. Nunca "
         "chame mais de uma função, nem em paralelo.\n"
@@ -196,8 +211,9 @@ _COM_PACIENTE = ("paciente",)
 DESCRICAO_DAS_FUNCOES = [
     _funcao(
         "resumo_atendimentos",
-        "Quantidade de agendamentos do psicólogo no período, por status. Com o paciente, "
-        "só os daquele paciente.",
+        "Quantidade de agendamentos do psicólogo no período, por status (agendado, "
+        "confirmado, realizado, cancelado e falta). Use para atendimentos realizados e para "
+        "cancelamentos em geral. Com o paciente, só os daquele paciente.",
         {**_PERIODO, "paciente": _PACIENTE},
         _COM_PACIENTE,
     ),
@@ -223,8 +239,9 @@ DESCRICAO_DAS_FUNCOES = [
     ),
     _funcao(
         "faltas_no_periodo",
-        "Faltas e cancelamentos pelo paciente no período, separados entre com e sem cobrança. "
-        "Só informa: não decide cobrança. Com o paciente, só os daquele paciente.",
+        "Só faltas e cancelamentos feitos pelo paciente no período, separados entre com e "
+        "sem cobrança. Não conta os cancelamentos pelo profissional. Só informa: não decide "
+        "cobrança. Com o paciente, só os daquele paciente.",
         {**_PERIODO, "paciente": _PACIENTE},
         _COM_PACIENTE,
     ),

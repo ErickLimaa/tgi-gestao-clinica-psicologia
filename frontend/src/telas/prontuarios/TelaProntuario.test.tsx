@@ -163,7 +163,7 @@ describe("prontuário do paciente", () => {
 
   it("encerrar envia motivo, data e observações", async () => {
     const api = await abrirProntuario(PRONTUARIO, { [`POST ${DO_PRONTUARIO}/encerrar`]: respostaJson(200, ENCERRADO) });
-    fireEvent.click(screen.getByRole("button", { name: "Encerrar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Encerrar prontuário" }));
     const dialogo = screen.getByRole("dialog", { name: "Encerrar prontuário" });
     escolherOpcao("Motivo", "Alta", dialogo);
     digitar("Observações", "Objetivos alcançados.", dialogo);
@@ -180,7 +180,7 @@ describe("prontuário do paciente", () => {
 
   it("encerrar sem motivo não envia", async () => {
     const api = await abrirProntuario();
-    fireEvent.click(screen.getByRole("button", { name: "Encerrar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Encerrar prontuário" }));
     const dialogo = screen.getByRole("dialog", { name: "Encerrar prontuário" });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Encerrar prontuário" }));
 
@@ -191,7 +191,7 @@ describe("prontuário do paciente", () => {
   it("409 de rascunho pendente mostra o detalhe (V5)", async () => {
     const detalhe = "Este prontuário tem sessão em rascunho. Finalize ou exclua o rascunho antes de encerrar.";
     await abrirProntuario(PRONTUARIO, { [`POST ${DO_PRONTUARIO}/encerrar`]: respostaJson(409, { detalhe }) });
-    fireEvent.click(screen.getByRole("button", { name: "Encerrar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Encerrar prontuário" }));
     const dialogo = screen.getByRole("dialog", { name: "Encerrar prontuário" });
     escolherOpcao("Motivo", "Alta", dialogo);
     fireEvent.click(within(dialogo).getByRole("button", { name: "Encerrar prontuário" }));
@@ -202,7 +202,10 @@ describe("prontuário do paciente", () => {
   it("com texto não salvo, o encerramento espera o salvamento", async () => {
     await abrirProntuario();
     digitar("Objetivos do trabalho", "Rascunho de objetivo");
-    expect((screen.getByRole("button", { name: "Encerrar" }) as HTMLButtonElement).disabled).toBe(true);
+    // DF8-6: o encerramento fica no fim da tela, fora do topo
+    const regiao = screen.getByRole("region", { name: "Encerrar prontuário" });
+    expect((within(regiao).getByRole("button", { name: "Encerrar prontuário" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Encerrar" })).toBeNull();
     expect(screen.getByText("Salve as alterações antes de encerrar.")).toBeTruthy();
   });
 

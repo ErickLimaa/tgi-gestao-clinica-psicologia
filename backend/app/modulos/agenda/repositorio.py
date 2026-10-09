@@ -152,6 +152,20 @@ SQL_FALTAS_E_CANCELAMENTOS_PELO_PACIENTE = """
      GROUP BY 1, 2
 """
 
+# Atendimentos do paciente por mês (F8, DF8-13): só o status do agendamento,
+# nunca dado clínico. O mês é o do início no fuso da clínica. Com psicologo_id,
+# só os daquele psicólogo (o psicólogo vê só os dele, como no financeiro).
+SQL_ATENDIMENTOS_POR_MES = """
+    SELECT to_char(inicio AT TIME ZONE %s, 'YYYY-MM') AS mes, status, count(*)::int AS total
+      FROM agendamento
+     WHERE paciente_id = %s
+       AND (%s::uuid IS NULL OR psicologo_id = %s::uuid)
+       AND inicio >= %s
+       AND inicio < %s
+       AND status IN ('realizado', 'falta', 'cancelado')
+     GROUP BY 1, 2
+"""
+
 SQL_EM_ABERTO_POR_PACIENTE_E_INICIO = f"""
     SELECT {COLUNAS}
       FROM agendamento
@@ -335,6 +349,20 @@ class RepositorioAgendamento(RepositorioBase):
         return self._buscar_varios(
             SQL_FALTAS_E_CANCELAMENTOS_PELO_PACIENTE,
             (psicologo_id, de, ate, paciente_id, paciente_id),
+        )
+
+    def contar_por_mes_do_paciente(
+        self,
+        paciente_id: str,
+        psicologo_id: str | None,
+        de: datetime,
+        ate: datetime,
+        fuso_horario: str,
+    ) -> list[Linha]:
+        """Realizados, faltas e cancelados do paciente por mês, com início em [de, ate)."""
+        return self._buscar_varios(
+            SQL_ATENDIMENTOS_POR_MES,
+            (fuso_horario, paciente_id, psicologo_id, psicologo_id, de, ate),
         )
 
     def buscar_em_aberto_por_paciente_e_inicio(

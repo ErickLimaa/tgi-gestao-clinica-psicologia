@@ -20,9 +20,12 @@ import {
   RESUMO_ATENDIMENTOS,
   RESUMO_FINANCEIRO,
 } from "../../testes/assistente";
+import { CONFIGURACAO, GRADE } from "../../testes/agenda";
 import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL } from "../../testes/pacientes";
+import { EXEMPLOS_DE_PERGUNTA } from "./TelaAssistente";
 
 import "./TelaAssistente";
+import "../agenda/TelaAgenda";
 
 type Rotas = Parameters<typeof simularApiLogado>[1];
 type Api = ReturnType<typeof simularApiLogado>;
@@ -104,7 +107,7 @@ describe("assistente: permissões", () => {
     abrir();
 
     expect(await screen.findByText(/O assistente responde sobre agenda e finanças/)).toBeTruthy();
-    expect(screen.getByText("Use @ para citar um paciente. Nomes digitados sem @ são enviados ao serviço de IA.")).toBeTruthy();
+    expect(screen.getByText("Use @ para citar um paciente. Nomes digitados sem @ são recusados.")).toBeTruthy();
   });
 
   it("o 403 mostra o detalhe do backend", async () => {
@@ -223,7 +226,7 @@ describe("assistente: respostas", () => {
   it.each([
     ["resumo financeiro", RESUMO_FINANCEIRO, ["R$ 1.234,56", "R$ 1.000,00", "R$ 234,56", "Período: de 01/10/2026 a 31/10/2026"]],
     ["resumo de atendimentos", RESUMO_ATENDIMENTOS, ["Realizados", "Faltas", "Total", "Período: de 05/10/2026 a 11/10/2026"]],
-    ["horários livres", HORARIOS_LIVRES, ["07/10/2026: 08:00 às 12:00, 14:00 às 18:00", "08/10/2026: 09:00 às 10:00"]],
+    ["horários livres", HORARIOS_LIVRES, ["08:00 às 12:00", "14:00 às 18:00", "09:00 às 10:00"]],
     ["faltas", FALTAS, ["Faltas com cobrança", "Cancelamentos pelo paciente sem cobrança"]],
   ])("mostra os dados de %s", async (_, corpo, textos) => {
     abrir({ [PERGUNTAS]: respostaJson(200, corpo) });
@@ -378,8 +381,80 @@ describe("assistente: espera e falhas", () => {
     await perguntarSemMencao("Pergunta");
     await screen.findByText("Resposta qualquer.");
 
-    fireEvent.click(screen.getByRole("button", { name: "Limpar conversa" }));
+    const limpar = screen.getByRole("button", { name: "Limpar conversa" });
+    // DF8-2: botão com contorno, ao lado do título
+    expect(limpar.className).toContain("MuiButton-outlined");
+    fireEvent.click(limpar);
 
     expect(screen.queryByText("Resposta qualquer.")).toBeNull();
+  });
+});
+
+describe("assistente: F8", () => {
+  it("a conversa vazia mostra exemplos, e clicar envia a pergunta (DF8-12)", async () => {
+    const api = abrir({ [PERGUNTAS]: respostaJson(200, resposta({ texto: "Resposta do exemplo." })) });
+    const exemplos = await screen.findByRole("group", { name: "Exemplos de perguntas" });
+    for (const exemplo of EXEMPLOS_DE_PERGUNTA) {
+      expect(within(exemplos).getByText(exemplo)).toBeTruthy();
+    }
+
+    fireEvent.click(within(exemplos).getByText("Quantos atendimentos realizei este mês?"));
+
+    expect(await screen.findByText("Resposta do exemplo.")).toBeTruthy();
+    expect(corpos(api, PERGUNTAS)).toEqual([{ texto: "Quantos atendimentos realizei este mês?", mencoes: {} }]);
+    // Com conversa, os exemplos somem
+    expect(screen.queryByRole("group", { name: "Exemplos de perguntas" })).toBeNull();
+  });
+
+  it("nome sem @ recusado: o detalhe aparece abaixo do campo e o texto fica (DF8-9)", async () => {
+    const detalhe = "Use @ para citar o paciente. A pergunta não foi enviada ao serviço de IA.";
+    const espioes = (["log", "info", "warn", "error", "debug"] as const).map((metodo) => vi.spyOn(console, metodo));
+    abrir({
+      [PERGUNTAS]: respostaJson(422, { detalhe, erros: [{ campo: "texto", mensagem: detalhe }] }),
+    });
+    await perguntarSemMencao("Quantas faltas teve Maria Souza?");
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta.textContent).toBe(detalhe);
+    expect((await campo()).value).toBe("Quantas faltas teve Maria Souza?");
+    expect((await campo()).getAttribute("aria-invalid")).toBe("true");
+    // A pergunta recusada não fica na conversa
+    expect(within(conversa()).queryByText("Quantas faltas teve Maria Souza?")).toBeNull();
+    // O nome digitado não vai para o armazenamento, o endereço nem o console
+    const armazenado = [sessionStorage, localStorage]
+      .flatMap((area) => Object.keys(area).map((chave) => `${chave}=${area.getItem(chave)}`))
+      .join(" ");
+    expect(armazenado).not.toContain("Maria");
+    expect(screen.getByTestId("endereco").textContent).toBe("/assistente");
+    for (const espiao of espioes) {
+      expect(JSON.stringify(espiao.mock.calls)).not.toContain("Maria");
+    }
+
+    // Ao editar, a mensagem sai
+    await digitar("Quantas faltas teve @");
+    expect(screen.queryByText(detalhe)).toBeNull();
+  });
+
+  it("Agendar num horário livre abre o Novo agendamento na agenda, sem nada no endereço (DF8-11)", async () => {
+    abrir({
+      [PERGUNTAS]: respostaJson(200, HORARIOS_LIVRES),
+      "GET /api/usuarios/psicologos": respostaJson(200, [{ id: PSICOLOGA.id, nome: PSICOLOGA.nome }]),
+      [`GET /api/usuarios/${PSICOLOGA.id}/horarios`]: respostaJson(200, GRADE),
+      [`GET /api/usuarios/${PSICOLOGA.id}/configuracao`]: respostaJson(200, CONFIGURACAO),
+      [`GET /api/usuarios/${PSICOLOGA.id}/horarios-livres`]: respostaJson(200, [
+        { inicio: "2026-10-07T14:00:00-03:00", fim: "2026-10-07T18:00:00-03:00" },
+      ]),
+      "GET /api/agendamentos": respostaJson(200, []),
+    });
+    await perguntarSemMencao("Quais são meus horários livres?");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Agendar em 07/10/2026 às 14:00" }));
+
+    const dialogo = await screen.findByRole("dialog", { name: "Novo agendamento" });
+    expect(await within(dialogo).findByText("Horários livres em quarta-feira, 7 de outubro")).toBeTruthy();
+    await waitFor(() =>
+      expect(within(dialogo).getByRole("button", { name: "14:00", pressed: true })).toBeTruthy(),
+    );
+    expect(screen.getByTestId("endereco").textContent).toBe("/agenda");
   });
 });

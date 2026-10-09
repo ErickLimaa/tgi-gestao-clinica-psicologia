@@ -13,7 +13,7 @@ import { alterarSessao, criarAdendo, excluirSessao, finalizarSessao, obterSessao
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { obterPaciente } from "../../api/pacientes";
 import type { Agendamento, PacienteDetalhe, Sessao } from "../../api/tipos";
-import { useAuth } from "../../auth/ContextoAuth";
+import { useAuth, useReentradaClinica } from "../../auth/ContextoAuth";
 import { ProtecaoDeTexto } from "../../auth/ProtecaoDeTexto";
 import { DialogoConfirmacao } from "../../componentes/DialogoConfirmacao";
 import { useMensagens } from "../../componentes/Mensagens";
@@ -46,7 +46,8 @@ type Confirmacao = "finalizar" | "excluir" | "adendo";
 
 export function TelaSessao() {
   const { id } = useParams() as { id: string };
-  const { usuario, comReentrada } = useAuth();
+  const { usuario } = useAuth();
+  const comReentrada = useReentradaClinica();
   const { sucesso } = useMensagens();
   const navegar = useNavigate();
   const [sessao, setSessao] = useState<Sessao | null>(null);
@@ -235,7 +236,8 @@ export function TelaSessao() {
   const fim = dayjs(agendamento.fim).tz(FUSO_CLINICA);
 
   return (
-    <Box sx={{ maxWidth: 900 }}>
+    // DF8-1: os campos de texto ocupam a largura útil.
+    <Box>
       <ProtecaoDeTexto sujo={sujo} />
       <Button component={LinkDoRoteador} to={`/pacientes/${agendamento.paciente_id}/prontuario`} sx={{ mb: 1 }}>
         Voltar ao prontuário
