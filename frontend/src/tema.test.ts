@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { MARCA } from "./marca";
 import { CORES_SITUACAO, FUNDO_HOJE, LEGENDA, TEXTO_CARTAO } from "./telas/agenda/status";
 import { CORES_SITUACAO_COBRANCA, CORES_VENCIDA } from "./telas/financeiro/situacao";
+import { CORES_DO_INDICADOR } from "./telas/inicio/Indicadores";
 import { tema } from "./tema";
 
 // Contraste do WCAG 2.1: (L1 + 0,05) / (L2 + 0,05), com a luminância relativa.
@@ -35,6 +36,45 @@ describe("cores do tema", () => {
 
   it("o texto usa a cor escura da marca", () => {
     expect(tema.palette.text.primary).toBe(MARCA.cores.textoEscuro);
+  });
+});
+
+describe("fundo, cartões e menu (F8.1)", () => {
+  /** Cor com transparência sobre um fundo, como o navegador pinta. */
+  function sobre(fundo: string, opacidade: number): string {
+    const canal = (i: number) => Math.round(parseInt(fundo.slice(i, i + 2), 16) * (1 - opacidade));
+    return `#${[1, 3, 5].map((i) => canal(i).toString(16).padStart(2, "0")).join("")}`;
+  }
+
+  it("o fundo da página é o cinza claro da marca, e os cartões são brancos", () => {
+    expect(tema.palette.background.default).toBe(MARCA.cores.fundoPagina);
+    expect(tema.palette.background.paper).toBe("#FFFFFF");
+  });
+
+  it("o texto escuro sobre o fundo cinza passa dos 4,5:1", () => {
+    expect(contraste(tema.palette.text.primary, MARCA.cores.fundoPagina)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("o texto secundário (preto a 60 %) sobre o fundo cinza passa dos 4,5:1", () => {
+    expect(tema.palette.text.secondary).toBe("rgba(0, 0, 0, 0.6)");
+    expect(contraste(sobre(MARCA.cores.fundoPagina, 0.6), MARCA.cores.fundoPagina)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("o item ativo do menu, na cor acessível sobre o fundo claro, passa dos 4,5:1", () => {
+    expect(contraste(MARCA.cores.principalAcessivel, MARCA.cores.fundoDestaque)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(Object.entries(CORES_DO_INDICADOR))("o número do indicador %s sobre o branco passa dos 4,5:1", (_, cores) => {
+    expect(contraste(cores.cor, "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    // O ícone, sobre o fundo claro dele, passa dos 3:1 de elemento gráfico
+    expect(contraste(cores.cor, cores.fundo)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("texto maior: body2, botões e células com 15 px, legendas com 13 px (item 14)", () => {
+    expect(tema.typography.body2.fontSize).toBe("0.9375rem");
+    expect(tema.typography.button.fontSize).toBe("0.9375rem");
+    expect(tema.typography.caption.fontSize).toBe("0.8125rem");
+    expect(tema.typography.body1.fontSize).toBe("1rem");
   });
 });
 

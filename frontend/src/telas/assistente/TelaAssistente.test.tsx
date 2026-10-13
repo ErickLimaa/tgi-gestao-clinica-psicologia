@@ -391,19 +391,71 @@ describe("assistente: espera e falhas", () => {
 });
 
 describe("assistente: F8", () => {
+  it("a conversa vazia fica no centro do cartão, e os exemplos até 720 px (F8.1)", async () => {
+    abrir();
+    const exemplos = await screen.findByRole("group", { name: "Exemplos de perguntas" });
+
+    // alignSelf, porque o Stack zera a margem dos filhos e o mx: "auto" não centralizava
+    const estilo = getComputedStyle(exemplos);
+    expect(estilo.alignSelf).toBe("center");
+    expect(estilo.maxWidth).toBe("720px");
+    expect(getComputedStyle(conversa()).justifyContent).toBe("center");
+    // Nada depois do bloco, para o espaçamento do Stack não tirá-lo do centro
+    expect(exemplos.nextElementSibling).toBeNull();
+  });
+
+  it("o rótulo escondido do campo mede 1 px, e não 100 % da janela (F8.1)", async () => {
+    abrir();
+    const rotulo = document.querySelector(`label[for="${(await campo()).id}"]`) as HTMLElement;
+
+    const estilo = getComputedStyle(rotulo);
+    expect(estilo.position).toBe("absolute");
+    expect(estilo.width).toBe("1px");
+    expect(estilo.height).toBe("1px");
+    expect(getComputedStyle(rotulo.parentElement as HTMLElement).position).toBe("relative");
+  });
+
+  it("só a área das mensagens rola, sem rolagem lateral (F8.1)", async () => {
+    abrir();
+    await screen.findByRole("group", { name: "Exemplos de perguntas" });
+
+    const estilo = getComputedStyle(conversa());
+    expect(estilo.overflowY).toBe("auto");
+    expect(estilo.overflowX).toBe("hidden");
+  });
+
   it("a conversa vazia mostra exemplos, e clicar envia a pergunta (DF8-12)", async () => {
     const api = abrir({ [PERGUNTAS]: respostaJson(200, resposta({ texto: "Resposta do exemplo." })) });
     const exemplos = await screen.findByRole("group", { name: "Exemplos de perguntas" });
-    for (const exemplo of EXEMPLOS_DE_PERGUNTA) {
-      expect(within(exemplos).getByText(exemplo)).toBeTruthy();
+    // F8.1: "Como posso ajudar?" e os exemplos em cartões, com a categoria em cima
+    expect(within(exemplos).getByRole("heading", { name: "Como posso ajudar?" })).toBeTruthy();
+    for (const { categoria, pergunta } of EXEMPLOS_DE_PERGUNTA) {
+      const cartao = within(exemplos).getByRole("button", { name: `${categoria} ${pergunta}` });
+      expect(cartao).toBeTruthy();
     }
+    expect(EXEMPLOS_DE_PERGUNTA.map((e) => e.categoria)).toEqual(["Agenda", "Agenda", "Financeiro", "Faltas"]);
+    // Sem conversa, não há Limpar conversa
+    expect(screen.queryByRole("button", { name: "Limpar conversa" })).toBeNull();
 
-    fireEvent.click(within(exemplos).getByText("Quantos atendimentos realizei este mês?"));
+    fireEvent.click(within(exemplos).getByRole("button", { name: /Quantos atendimentos realizei este mês\?/ }));
 
     expect(await screen.findByText("Resposta do exemplo.")).toBeTruthy();
     expect(corpos(api, PERGUNTAS)).toEqual([{ texto: "Quantos atendimentos realizei este mês?", mencoes: {} }]);
     // Com conversa, os exemplos somem
     expect(screen.queryByRole("group", { name: "Exemplos de perguntas" })).toBeNull();
+  });
+
+  it("cada resposta traz o rótulo ASSISTENTE, e as contagens vêm em mini cartões (F8.1)", async () => {
+    abrir({ [PERGUNTAS]: respostaJson(200, RESUMO_ATENDIMENTOS) });
+    await perguntarSemMencao("Quantos atendimentos tive?");
+
+    const dados = await screen.findByRole("group", { name: "Dados da resposta" });
+    const resposta = within(conversa()).getAllByRole("article")[0];
+    expect(within(resposta).getByText("Assistente")).toBeTruthy();
+    const cartoes = within(dados).getAllByTestId("mini-cartao");
+    // Os cinco status e o total
+    expect(cartoes).toHaveLength(6);
+    expect(within(cartoes[2]).getByText("Realizados")).toBeTruthy();
   });
 
   it("nome sem @ recusado: o detalhe aparece abaixo do campo e o texto fica (DF8-9)", async () => {

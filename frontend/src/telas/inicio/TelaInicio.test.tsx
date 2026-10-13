@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import {
+  ADMIN,
   chamadas,
   corpoEnviado,
   PSICOLOGA,
@@ -86,7 +87,7 @@ describe("tela inicial com o resumo do dia (DF4-5, item 4)", () => {
     expect(doDia.get("de")).toBe("2026-10-06T00:00:00-03:00");
     expect(doDia.get("ate")).toBe("2026-10-07T00:00:00-03:00");
 
-    const semSessao = await screen.findByRole("table", { name: "Atendimentos realizados sem sessão registrada" });
+    const semSessao = await screen.findByRole("table", { name: "Sessões sem registro" });
     expect(within(semSessao).getByText("Rita Realizada")).toBeTruthy();
     expect(pedidos).toContain("GET /api/agendamentos?status=realizado&sem_sessao=true");
   });
@@ -98,7 +99,7 @@ describe("tela inicial com o resumo do dia (DF4-5, item 4)", () => {
       "GET /api/sessoes/99999999-0000-0000-0000-000000000031": respostaJson(403, { detalhe: "Só no teste." }),
     });
     renderizarAppComEndereco("/");
-    const semSessao = await screen.findByRole("table", { name: "Atendimentos realizados sem sessão registrada" });
+    const semSessao = await screen.findByRole("table", { name: "Sessões sem registro" });
     fireEvent.click(within(semSessao).getByRole("button", { name: "Registrar sessão" }));
 
     await waitFor(() => expect(screen.getByTestId("endereco").textContent).toBe("/sessoes/99999999-0000-0000-0000-000000000031"));
@@ -116,7 +117,7 @@ describe("tela inicial com o resumo do dia (DF4-5, item 4)", () => {
     expect(within(hoje).getByText("Bia do Bruno")).toBeTruthy();
     await waitFor(() => expect(within(hoje).getByText(PSICOLOGO_BRUNO.nome)).toBeTruthy());
     expect(within(hoje).getByText(PSICOLOGA.nome)).toBeTruthy();
-    expect(screen.queryByText("Atendimentos realizados sem sessão registrada")).toBeNull();
+    expect(screen.queryByText("Sessões sem registro")).toBeNull();
     const pedido = chamadas(api).find((c) => c.startsWith("GET /api/agendamentos")) ?? "";
     expect(pedido).not.toContain("psicologo_id");
     expect(pedido).not.toContain("sem_sessao");
@@ -127,6 +128,88 @@ describe("tela inicial com o resumo do dia (DF4-5, item 4)", () => {
     renderizarAppComEndereco("/");
     expect(await screen.findByText("Nenhum atendimento hoje.")).toBeTruthy();
     expect(await screen.findByText("Nenhum atendimento sem sessão.")).toBeTruthy();
+  });
+});
+
+describe("tela inicial: indicadores e data (F8.1)", () => {
+  /** O número de um indicador, achado pela região com o rótulo. */
+  async function valorDe(rotulo: string): Promise<string> {
+    const regiao = await screen.findByRole("region", { name: rotulo });
+    await waitFor(() => expect(within(regiao).getByTestId("valor-do-indicador")).toBeTruthy());
+    return within(regiao).getByTestId("valor-do-indicador").textContent ?? "";
+  }
+
+  it("a data de hoje aparece por extenso abaixo da saudação", async () => {
+    simularApiLogado(PSICOLOGA, { "GET /api/agendamentos": agendamentos, "GET /api/cobrancas": respostaJson(200, []) });
+    renderizarAppComEndereco("/");
+
+    expect(await screen.findByText("Terça-feira, 6 de outubro de 2026")).toBeTruthy();
+  });
+
+  it("o psicólogo vê os três indicadores, com os dados que a tela já carrega", async () => {
+    const api = simularApiLogado(PSICOLOGA, {
+      "GET /api/agendamentos": agendamentos,
+      "GET /api/cobrancas": respostaJson(200, []),
+    });
+    renderizarAppComEndereco("/");
+
+    // O cancelado não conta
+    expect(await valorDe("Atendimentos hoje")).toBe("1");
+    expect(await valorDe("Cobranças vencidas")).toBe("0");
+    expect(await valorDe("Sessões sem registro")).toBe("1");
+    // Sem chamada a mais: uma de cada
+    const doDia = chamadas(api).filter((c) => c.startsWith("GET /api/agendamentos") && !c.includes("sem_sessao"));
+    expect(doDia).toHaveLength(1);
+    expect(chamadas(api).filter((c) => c.startsWith("GET /api/cobrancas"))).toHaveLength(1);
+    // Sem vencidas: sem a cor de alerta e sem a linha do valor
+    const vencidas = screen.getByRole("region", { name: "Cobranças vencidas" });
+    expect(vencidas.textContent).not.toContain("em aberto");
+  });
+
+  it("Abrir em Atendimentos hoje leva à agenda", async () => {
+    simularApiLogado(PSICOLOGA, { "GET /api/agendamentos": agendamentos, "GET /api/cobrancas": respostaJson(200, []) });
+    renderizarAppComEndereco("/");
+
+    const botao = await screen.findByRole("link", { name: "Abrir atendimentos hoje" });
+    expect(botao.getAttribute("href")).toBe("/agenda");
+  });
+
+  it("Abrir em Sessões sem registro leva ao bloco na própria tela", async () => {
+    simularApiLogado(PSICOLOGA, { "GET /api/agendamentos": agendamentos, "GET /api/cobrancas": respostaJson(200, []) });
+    renderizarAppComEndereco("/");
+    await screen.findByRole("table", { name: "Sessões sem registro" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir sessões sem registro" }));
+
+    expect(document.activeElement?.textContent).toBe("Sessões sem registro");
+    expect(screen.getByTestId("endereco").textContent).toBe("/");
+  });
+
+  it("a secretária vê só Atendimentos hoje e Cobranças vencidas", async () => {
+    simularApiLogado(SECRETARIA, {
+      "GET /api/agendamentos": agendamentos,
+      "GET /api/usuarios/psicologos": respostaJson(200, []),
+      "GET /api/cobrancas": respostaJson(200, []),
+    });
+    renderizarAppComEndereco("/");
+
+    expect(await valorDe("Atendimentos hoje")).toBe("2");
+    expect(await valorDe("Cobranças vencidas")).toBe("0");
+    expect(screen.queryByRole("region", { name: "Sessões sem registro" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Pergunte ao assistente" })).toBeNull();
+  });
+
+  it("o administrador vê só Atendimentos hoje", async () => {
+    const api = simularApiLogado(ADMIN, {
+      "GET /api/agendamentos": agendamentos,
+      "GET /api/usuarios/psicologos": respostaJson(200, []),
+    });
+    renderizarAppComEndereco("/");
+
+    expect(await valorDe("Atendimentos hoje")).toBe("2");
+    expect(screen.queryByRole("region", { name: "Cobranças vencidas" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Sessões sem registro" })).toBeNull();
+    expect(chamadas(api).some((c) => c.includes("sem_sessao") || c.includes("/api/cobrancas"))).toBe(false);
   });
 });
 

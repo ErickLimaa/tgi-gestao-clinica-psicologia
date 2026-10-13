@@ -181,18 +181,23 @@ describe("tela inicial: cobranças vencidas (DF5-4)", () => {
     }, "/");
 
     const cartao = await screen.findByRole("region", { name: "Cobranças vencidas" });
-    await waitFor(() => expect(cartao.textContent).toContain("2 cobranças vencidas, com R$ 0,30 em aberto."));
+    // F8.1: o indicador mostra a quantidade, em cor de alerta, e o valor em aberto numa linha pequena
+    await waitFor(() => expect(within(cartao).getByTestId("valor-do-indicador").textContent).toBe("2"));
+    expect(within(cartao).getByText("R$ 0,30 em aberto")).toBeTruthy();
+    expect(getComputedStyle(within(cartao).getByTestId("valor-do-indicador")).color).toBe("rgb(179, 38, 30)");
     expect(consultas(api)[0]).toEqual({ vencidas: "true" });
 
-    fireEvent.click(within(cartao).getByRole("link", { name: "Ver as cobranças vencidas" }));
+    fireEvent.click(within(cartao).getByRole("link", { name: "Abrir cobranças vencidas" }));
     await screen.findByRole("table", { name: "Cobranças" });
     expect(consultas(api).at(-1)).toEqual({ vencidas: "true" });
     expect((screen.getByLabelText("Só vencidas") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("Todo o período") as HTMLInputElement).checked).toBe(true);
   });
 
-  it("sem vencidas, avisa", async () => {
+  it("sem vencidas, mostra zero, sem o valor em aberto", async () => {
     abrir(PSICOLOGA, { "GET /api/cobrancas": respostaJson(200, []), "GET /api/agendamentos": respostaJson(200, []) }, "/");
-    expect(await screen.findByText("Nenhuma cobrança vencida.")).toBeTruthy();
+    const cartao = await screen.findByRole("region", { name: "Cobranças vencidas" });
+    await waitFor(() => expect(within(cartao).getByTestId("valor-do-indicador").textContent).toBe("0"));
+    expect(cartao.textContent).not.toContain("em aberto");
   });
 });

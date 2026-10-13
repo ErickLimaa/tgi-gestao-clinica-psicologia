@@ -17,6 +17,12 @@ export const MARCA = {
      */
     principalAcessivel: "#207A71",
     textoEscuro: "#101D2B",
+    /** Fundo das páginas, cinza bem claro (F8.1). Os cartões ficam brancos sobre ele. */
+    fundoPagina: "#F4F6F6",
+    /** Borda suave dos cartões (F8.1). */
+    bordaCartao: "#E1E7E6",
+    /** Fundo claro da cor da marca: item ativo do menu e destaques (F8.1). */
+    fundoDestaque: "#E6F4F2",
   },
   /** Logo completo, com o nome e o slogan desenhados. */
   logo,

@@ -57,6 +57,19 @@ describe("menus", () => {
     expect(separador.nextElementSibling?.textContent).toBe("Sair");
   });
 
+  it("o item ativo do menu fica marcado, em negrito, com a barra à esquerda (F8.1)", async () => {
+    abrir(PSICOLOGA);
+    const menu = await screen.findByRole("navigation", { name: "Menu principal" });
+
+    const inicio = within(menu).getByRole("link", { name: "Início" });
+    expect(inicio.className).toContain("Mui-selected");
+    expect(getComputedStyle(within(inicio).getByText("Início")).fontWeight).toBe("700");
+    expect(getComputedStyle(inicio).boxShadow).toContain("4px 0 0");
+    const agenda = within(menu).getByRole("link", { name: "Agenda" });
+    expect(agenda.className).not.toContain("Mui-selected");
+    expect(getComputedStyle(within(agenda).getByText("Agenda")).fontWeight).toBe("400");
+  });
+
   it("não há mais o botão Sair solto no topo", async () => {
     abrir(PSICOLOGA);
     await screen.findByRole("navigation", { name: "Menu principal" });

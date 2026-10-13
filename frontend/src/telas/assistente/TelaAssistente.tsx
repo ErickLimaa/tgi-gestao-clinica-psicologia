@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useBlocker, useLocation, useNavigate } from "react-router";
-import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, CircularProgress, Paper, Stack, Typography } from "@mui/material";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { perguntarAoAssistente } from "../../api/ia";
@@ -30,16 +30,35 @@ import { montarEnvio, trocarMarcadores } from "./mencoes";
 export const TEXTO_DO_TOPO = "O assistente responde sobre agenda e finanças. Ele não acessa prontuários nem sessões.";
 export const PERGUNTA_SAIR_COM_SUGESTAO = "Há sugestões sem decisão. Se sair, elas não aparecerão mais.";
 
-/** Perguntas de exemplo da conversa vazia (DF8-12): clicar envia, como os atalhos da tela inicial. */
+/**
+ * Perguntas de exemplo da conversa vazia (DF8-12), em cartões com a categoria
+ * em cima (F8.1). Clicar envia, como os atalhos da tela inicial.
+ */
 export const EXEMPLOS_DE_PERGUNTA = [
-  "Quais são meus horários livres nesta semana?",
-  "Quantos atendimentos realizei este mês?",
-  "Quais cobranças estão pendentes?",
-  "Quantas faltas tive no mês passado?",
+  { categoria: "Agenda", pergunta: "Quais são meus horários livres nesta semana?" },
+  { categoria: "Agenda", pergunta: "Quantos atendimentos realizei este mês?" },
+  { categoria: "Financeiro", pergunta: "Quais cobranças estão pendentes?" },
+  { categoria: "Faltas", pergunta: "Quantas faltas tive no mês passado?" },
 ];
 
-/** Largura de leitura da conversa e do campo (DF8-1). */
-const LARGURA_DA_CONVERSA = 900;
+/**
+ * F8.1 (revê a DF8-1): a conversa ocupa a largura do conteúdo, até 1200 px, e
+ * cada mensagem fica limitada a cerca de 70 % dela em telas largas.
+ */
+const LARGURA_DA_MENSAGEM = { xs: "90%", md: "70%" };
+
+/** Rótulo pequeno em maiúsculas, na cor da marca: "ASSISTENTE" e as categorias. */
+function Rotulo({ children }: { children: string }) {
+  return (
+    <Typography
+      component="p"
+      variant="caption"
+      sx={{ color: "primary.main", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" }}
+    >
+      {children}
+    </Typography>
+  );
+}
 
 /** Estado da navegação vindo da tela inicial: só a pergunta, nunca pelo endereço. */
 export interface EstadoAssistente {
@@ -91,7 +110,7 @@ function CartaoConversa({
     <Stack spacing={1} component="article" aria-label="Pergunta e resposta">
       <Paper
         variant="outlined"
-        sx={{ alignSelf: "flex-end", maxWidth: "85%", p: 1.5, bgcolor: "#E6F4F2", borderColor: "#B7DDD8" }}
+        sx={{ alignSelf: "flex-end", maxWidth: LARGURA_DA_MENSAGEM, p: 1.5, bgcolor: "#E6F4F2", borderColor: "#B7DDD8" }}
       >
         <Typography variant="caption" color="text.secondary" component="p">
           Você perguntou
@@ -100,9 +119,10 @@ function CartaoConversa({
       </Paper>
       <Paper
         variant="outlined"
-        sx={{ alignSelf: "flex-start", width: "100%", maxWidth: 820, p: 2, bgcolor: foraDeEscopo ? "#F4F5F6" : undefined }}
+        sx={{ alignSelf: "flex-start", width: "100%", maxWidth: LARGURA_DA_MENSAGEM, p: 2, bgcolor: foraDeEscopo ? "#F4F5F6" : undefined }}
         aria-live="polite"
       >
+        <Rotulo>Assistente</Rotulo>
         {item.situacao === "consultando" && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
             <CircularProgress size={18} aria-hidden />
@@ -259,15 +279,7 @@ export function TelaAssistente() {
   }, [conversa]);
 
   return (
-    <Box
-      sx={{
-        maxWidth: LARGURA_DA_CONVERSA,
-        mx: "auto",
-        display: "flex",
-        flexDirection: "column",
-        minHeight: "calc(100vh - 112px)",
-      }}
-    >
+    <Box sx={{ display: "flex", flexDirection: "column", height: "calc(100vh - 112px)", minHeight: 520 }}>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 2, flexWrap: "wrap", mb: 2 }}>
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h4" component="h1">
@@ -282,43 +294,81 @@ export function TelaAssistente() {
         )}
       </Box>
 
-      <Stack spacing={2.5} sx={{ flexGrow: 1, pb: 2 }} aria-label="Conversa">
-        {conversa.length === 0 && (
-          <Box role="group" aria-label="Exemplos de perguntas">
-            <Typography color="text.secondary" sx={{ mb: 1 }}>
-              Experimente perguntar:
-            </Typography>
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-              {EXEMPLOS_DE_PERGUNTA.map((exemplo) => (
-                <Chip key={exemplo} label={exemplo} variant="outlined" clickable onClick={() => enviarTexto(exemplo)} />
-              ))}
+      {/* F8.1: a conversa num cartão, com rolagem própria e o campo fixo no rodapé. */}
+      <Paper variant="outlined" sx={{ flexGrow: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <Stack
+          spacing={2.5}
+          sx={{
+            flexGrow: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            overflowX: "hidden",
+            p: { xs: 2, sm: 3 },
+            // Conversa vazia: o bloco dos exemplos no centro do cartão, nas duas direções.
+            justifyContent: conversa.length === 0 ? "center" : undefined,
+          }}
+          aria-label="Conversa"
+        >
+          {conversa.length === 0 && (
+            // alignSelf, e não mx: "auto": o Stack zera a margem dos filhos.
+            <Box
+              role="group"
+              aria-label="Exemplos de perguntas"
+              sx={{ textAlign: "center", maxWidth: 720, width: "100%", alignSelf: "center" }}
+            >
+              <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>
+                Como posso ajudar?
+              </Typography>
+              <Typography color="text.secondary" sx={{ mt: 1, mb: 2.5 }}>
+                Escolha um exemplo ou escreva a sua pergunta.
+              </Typography>
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1.5, textAlign: "left" }}>
+                {EXEMPLOS_DE_PERGUNTA.map(({ categoria, pergunta }) => (
+                  <Paper key={pergunta} variant="outlined" sx={{ display: "flex" }}>
+                    <ButtonBase
+                      onClick={() => enviarTexto(pergunta)}
+                      disabled={consultando}
+                      sx={{
+                        flexGrow: 1,
+                        display: "block",
+                        textAlign: "left",
+                        p: 1.75,
+                        borderRadius: 2,
+                        "&:hover": { bgcolor: "action.hover" },
+                        "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineStyle: "solid" },
+                      }}
+                    >
+                      <Rotulo>{categoria}</Rotulo>
+                      <Typography>{pergunta}</Typography>
+                    </ButtonBase>
+                  </Paper>
+                ))}
+              </Box>
             </Box>
-          </Box>
-        )}
-        {conversa.map((item) => (
-          <CartaoConversa
-            key={item.chave}
-            item={item}
-            aoTentarDeNovo={() => void consultar(item.chave, item.envio)}
-            aoMudarDecisao={(decisao) => mudarItem(item.chave, { decisao })}
-            comReentrada={comReentrada}
-          />
-        ))}
-        <div ref={fim} />
-      </Stack>
+          )}
+          {conversa.map((item) => (
+            <CartaoConversa
+              key={item.chave}
+              item={item}
+              aoTentarDeNovo={() => void consultar(item.chave, item.envio)}
+              aoMudarDecisao={(decisao) => mudarItem(item.chave, { decisao })}
+              comReentrada={comReentrada}
+            />
+          ))}
+          {/* Só com conversa: na vazia, o espaçamento do Stack tiraria o bloco do centro. */}
+          {conversa.length > 0 && <div ref={fim} />}
+        </Stack>
 
-      {/* Campo fixo embaixo. */}
-      <Paper
-        variant="outlined"
-        sx={{ position: "sticky", bottom: 0, p: 2, mt: "auto", zIndex: 1, boxShadow: "0 -4px 12px rgba(16,29,43,0.06)" }}
-      >
-        <CampoPergunta
-          valor={campo}
-          aoMudar={mudarCampo}
-          aoEnviar={enviarDoCampo}
-          enviando={consultando}
-          erro={erroDoCampo}
-        />
+        {/* Campo fixo no rodapé do cartão. */}
+        <Box sx={{ borderTop: 1, borderColor: "divider", px: { xs: 2, sm: 3 }, py: 2 }}>
+          <CampoPergunta
+            valor={campo}
+            aoMudar={mudarCampo}
+            aoEnviar={enviarDoCampo}
+            enviando={consultando}
+            erro={erroDoCampo}
+          />
+        </Box>
       </Paper>
 
       <AvisoDeSaida pendente={comSugestaoPendente} />

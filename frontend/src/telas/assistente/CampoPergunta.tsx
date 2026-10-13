@@ -27,6 +27,22 @@ import type { Mencao, PacienteMencionado } from "./mencoes";
 import { aplicarEdicao, buscaEmAndamento, inserirMencao, montarEnvio, nomePrincipal } from "./mencoes";
 
 export const LIMITE_PERGUNTA = 500;
+
+/**
+ * Esconde da tela e mantém para leitores de tela. Medidas em "1px": no sx do
+ * MUI, o número 1 quer dizer 100 %, e o rótulo estourava a página.
+ */
+const SO_PARA_LEITOR_DE_TELA = {
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+  m: "-1px",
+  p: 0,
+  border: 0,
+} as const;
 export const AVISO_NOMES_SEM_ARROBA =
   "Use @ para citar um paciente. Nomes digitados sem @ são recusados.";
 
@@ -228,10 +244,12 @@ export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando, erro = null 
   const citados = [...new Map(valor.mencoes.map((m) => [m.paciente.id, m.paciente])).values()];
 
   return (
-    <Box>
-      <Typography component="label" htmlFor={idCampo} variant="body2" color="text.secondary" sx={{ display: "block", mb: 0.5 }}>
+    // position relative: o rótulo escondido fica preso ao campo, e não à janela.
+    <Box sx={{ position: "relative" }}>
+      {/* O rótulo fica só para leitores de tela (F8.1): o campo mostra a orientação. */}
+      <Box component="label" htmlFor={idCampo} sx={SO_PARA_LEITOR_DE_TELA}>
         Pergunta
-      </Typography>
+      </Box>
       <Box sx={{ display: "flex", gap: 1, alignItems: "flex-end" }}>
         <Box
           ref={caixa}
@@ -256,7 +274,7 @@ export function CampoPergunta({ valor, aoMudar, aoEnviar, enviando, erro = null 
             onKeyDown={teclar}
             onScroll={(evento) => setRolagem((evento.target as HTMLTextAreaElement).scrollTop)}
             onBlur={() => setTimeout(() => setBusca(null), 150)}
-            placeholder="Pergunte sobre a sua agenda ou as suas finanças."
+            placeholder="Pergunte sobre a sua agenda ou as suas finanças. Use @ para citar um paciente."
             aria-describedby={`${erro ? `${idBase}-erro ` : ""}${idBase}-contador ${idBase}-aviso`}
             aria-autocomplete="list"
             aria-controls={listaAberta ? idLista : undefined}

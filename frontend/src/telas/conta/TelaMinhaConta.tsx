@@ -13,6 +13,7 @@ import { useAuth } from "../../auth/ContextoAuth";
 import { ROTULO_PERFIL } from "../../auth/permissoes";
 import { MENSAGEM_SENHAS_DIFERENTES, RegrasSenha } from "../../auth/RegrasSenha";
 import { useMensagens } from "../../componentes/Mensagens";
+import { RodapeDoCartao } from "../../componentes/RodapeDoCartao";
 
 export const MENSAGEM_SENHA_TROCADA = "Senha alterada.";
 
@@ -98,12 +99,12 @@ function TrocaDeSenha() {
             helperText={diferentes ? MENSAGEM_SENHAS_DIFERENTES : undefined}
           />
           <RegrasSenha />
-          <Box>
-            <Button type="submit" variant="contained" disabled={enviando}>
-              {enviando ? "Salvando..." : "Trocar senha"}
-            </Button>
-          </Box>
         </Stack>
+        <RodapeDoCartao>
+          <Button type="submit" variant="contained" disabled={enviando}>
+            {enviando ? "Salvando..." : "Trocar senha"}
+          </Button>
+        </RodapeDoCartao>
       </Box>
     </Paper>
   );
@@ -122,17 +123,17 @@ export function TelaMinhaConta() {
       {/* DF8-1: dados à esquerda e troca de senha à direita, a partir de telas médias. */}
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 5 }}>
-        <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
-          <Stack spacing={2}>
-            <Dado rotulo="Nome" valor={usuario.nome} />
-            <Dado rotulo="E-mail" valor={usuario.email} />
-            <Dado
-              rotulo="Perfil"
-              valor={`${ROTULO_PERFIL[usuario.perfil]}${usuario.acesso_administrativo ? ", com acesso administrativo" : ""}`}
-            />
-            {usuario.crp && <Dado rotulo="CRP" valor={usuario.crp} />}
-          </Stack>
-        </Paper>
+          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
+            <Stack spacing={2}>
+              <Dado rotulo="Nome" valor={usuario.nome} />
+              <Dado rotulo="E-mail" valor={usuario.email} />
+              <Dado
+                rotulo="Perfil"
+                valor={`${ROTULO_PERFIL[usuario.perfil]}${usuario.acesso_administrativo ? ", com acesso administrativo" : ""}`}
+              />
+              {usuario.crp && <Dado rotulo="CRP" valor={usuario.crp} />}
+            </Stack>
+          </Paper>
         </Grid>
         <Grid size={{ xs: 12, md: 7 }}>
           <TrocaDeSenha />

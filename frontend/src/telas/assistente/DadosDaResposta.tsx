@@ -19,6 +19,7 @@ import type {
 } from "../../api/tipos";
 import { formatarData, formatarDataHora, formatarHora } from "../../utilitarios/datas";
 import { formatarDinheiro } from "../../utilitarios/dinheiro";
+import { MARCA } from "../../marca";
 import { paraRelogio } from "../../utilitarios/relogio";
 import { useAuth } from "../../auth/ContextoAuth";
 import type { EstadoAgenda } from "../agenda/TelaAgenda";
@@ -86,16 +87,50 @@ function Linhas({ itens }: { itens: [string, string | number][] }) {
   );
 }
 
+/** Contagens em mini cartões (F8.1): o número em destaque e o rótulo abaixo. */
+function MiniCartoes({ itens }: { itens: [string, number][] }) {
+  return (
+    <Box
+      component="dl"
+      sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 1, m: 0 }}
+    >
+      {itens.map(([rotulo, valor]) => (
+        <Box
+          key={rotulo}
+          data-testid="mini-cartao"
+          sx={{
+            display: "flex",
+            flexDirection: "column-reverse",
+            justifyContent: "flex-end",
+            p: 1.25,
+            bgcolor: "background.paper",
+            border: 1,
+            borderColor: MARCA.cores.bordaCartao,
+            borderRadius: 1.5,
+          }}
+        >
+          <Typography component="dt" variant="body2" color="text.secondary">
+            {rotulo}
+          </Typography>
+          <Typography component="dd" sx={{ m: 0, fontSize: "1.375rem", fontWeight: 700, lineHeight: 1.2 }}>
+            {valor}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
 function ResumoAtendimentos({ dados }: { dados: DadosResumoAtendimentos }) {
   return (
     <>
       <Periodo periodo={dados.periodo} paciente={dados.paciente} />
-      <Linhas
+      <MiniCartoes
         itens={[
           ...(Object.keys(ROTULO_STATUS) as StatusAgendamento[]).map(
             (status) => [ROTULO_STATUS[status], dados.por_status[status] ?? 0] as [string, number],
           ),
-          ["Total", dados.total],
+          ["Total", dados.total] as [string, number],
         ]}
       />
     </>
@@ -227,7 +262,7 @@ function Faltas({ dados }: { dados: DadosFaltas }) {
   return (
     <>
       <Periodo periodo={dados.periodo} paciente={dados.paciente} />
-      <Linhas
+      <MiniCartoes
         itens={[
           ["Faltas com cobrança", dados.faltas.com_cobranca],
           ["Faltas sem cobrança", dados.faltas.sem_cobranca],
@@ -277,7 +312,7 @@ export function DadosDaResposta({ funcao, dados }: { funcao: FuncaoIa | null; da
     return null;
   }
   return (
-    <Box sx={{ mt: 1.5, p: 1.5, borderRadius: 1, bgcolor: "#F5F8F8" }} role="group" aria-label="Dados da resposta">
+    <Box sx={{ mt: 1.5, p: 1.5, borderRadius: 1.5, bgcolor: MARCA.cores.fundoPagina }} role="group" aria-label="Dados da resposta">
       {conteudo}
     </Box>
   );

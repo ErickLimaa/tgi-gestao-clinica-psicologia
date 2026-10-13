@@ -852,8 +852,7 @@ tratados pelo `codigo` (`tipoDoConflito`, em `api/ia.ts`). As chamadas da IA usa
 tela com sugestão pendente pede confirmação (`useBlocker`).
 
 **F8 (ajustes visuais e do assistente, decisões na seção 16 do plano):** o `Layout` põe
-toda tela num `Container` `maxWidth="lg"`, e as telas não fixam largura própria; o
-assistente fica em 900 px. Ações destrutivas em texto vermelho, separadas; ações
+toda tela num `Container` `maxWidth="lg"`, e as telas não fixam largura própria. Ações destrutivas em texto vermelho, separadas; ações
 secundárias de diálogo e de linha ficam no `componentes/MenuDeAcoes.tsx` ("Mais ações" no
 agendamento, "Ações de <nome>" nos usuários). A reentrada segue a tela: as clínicas usam
 `useReentradaClinica()` ("Entrar e salvar"); as outras, "Entrar e continuar". Campos do
@@ -862,6 +861,13 @@ o navegador não sugerir dados de quem usa o computador. Telefone exibido por
 `utilitarios/telefone.ts`. No assistente, o 422 no campo `texto` (nome sem `@`) devolve a
 pergunta ao campo, com o `detalhe` abaixo; "Agendar" nos horários livres abre a agenda
 pelo `EstadoAgenda.novoInicio`, nunca pelo endereço; a conversa vazia mostra exemplos.
+
+**F8.1 (ajuste visual, seção 17 do plano):** fundo `MARCA.cores.fundoPagina` com cartões
+brancos de borda suave, pelo tema; `body2`, botões e células com 15 px. Tela inicial com
+indicadores (`telas/inicio/Indicadores.tsx`) que usam os dados que a tela já carrega. O
+assistente ocupa a largura do conteúdo, num cartão com o campo no rodapé, e as mensagens
+ficam em até 70 % dela. Botões dos formulários de página no `componentes/RodapeDoCartao.tsx`,
+com Cancelar antes de Salvar.
 
 **Tela de retorno depois do login:** só na memória do `ContextoAuth`. Guardada na sessão
 expirada e na saída por inatividade, com o id do usuário, e usada só se o login seguinte

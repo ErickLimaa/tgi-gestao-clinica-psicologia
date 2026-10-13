@@ -142,6 +142,17 @@ describe("cadastro de paciente", () => {
     expect(nomes.filter((n) => n.startsWith("campo-")).length).toBeGreaterThan(3);
   });
 
+  it("Cancelar e Salvar ficam no rodapé do cartão, à direita, com Cancelar antes (F8.1)", async () => {
+    await abrirCadastro();
+    const salvarBotao = screen.getByRole("button", { name: "Salvar" });
+    const cancelar = screen.getByRole("link", { name: "Cancelar" });
+
+    expect(salvarBotao.parentElement).toBe(cancelar.parentElement);
+    expect(cancelar.nextElementSibling).toBe(salvarBotao);
+    // Dentro do cartão do formulário
+    expect(salvarBotao.closest(".MuiPaper-outlined")).toBeTruthy();
+  });
+
   it("maior de idade não mostra o aviso de menor", async () => {
     await abrirCadastro();
     digitarData("data_nascimento", "06/10/2008");

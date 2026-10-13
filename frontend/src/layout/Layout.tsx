@@ -29,6 +29,17 @@ import { itensDoMenu, itensDoMenuUsuario } from "./telas";
 
 const LARGURA_MENU = 240;
 
+// F8.1: o item ativo tem uma barra de 4 px na cor da marca à esquerda, fundo
+// claro e texto em negrito, na versão acessível da cor (4,5:1 sobre o fundo).
+const ESTILO_ITEM_DO_MENU = {
+  py: 1.25,
+  "&.Mui-selected, &.Mui-selected:hover": {
+    bgcolor: MARCA.cores.fundoDestaque,
+    color: MARCA.cores.principalAcessivel,
+    boxShadow: `inset 4px 0 0 ${MARCA.cores.principalAcessivel}`,
+  },
+} as const;
+
 function ativo(caminho: string, atual: string): boolean {
   return caminho === "/" ? atual === "/" : atual === caminho || atual.startsWith(`${caminho}/`);
 }
@@ -48,20 +59,27 @@ export function Layout() {
     <Box component="nav" aria-label="Menu principal">
       <Toolbar />
       <List>
-        {itensDoMenu(usuario).map(({ caminho, rotulo, icone: Icone }) => (
-          <ListItemButton
-            key={caminho}
-            component={NavLink}
-            to={caminho}
-            selected={ativo(caminho, local.pathname)}
-            onClick={() => setGavetaAberta(false)}
-          >
-            <ListItemIcon>
-              <Icone />
-            </ListItemIcon>
-            <ListItemText primary={rotulo} />
-          </ListItemButton>
-        ))}
+        {itensDoMenu(usuario).map(({ caminho, rotulo, icone: Icone }) => {
+          const selecionado = ativo(caminho, local.pathname);
+          return (
+            <ListItemButton
+              key={caminho}
+              component={NavLink}
+              to={caminho}
+              selected={selecionado}
+              onClick={() => setGavetaAberta(false)}
+              sx={ESTILO_ITEM_DO_MENU}
+            >
+              <ListItemIcon sx={{ color: "inherit", minWidth: 48 }}>
+                <Icone sx={{ fontSize: 26 }} />
+              </ListItemIcon>
+              <ListItemText
+                primary={rotulo}
+                slotProps={{ primary: { sx: { fontSize: "1.0625rem", fontWeight: selecionado ? 700 : 400 } } }}
+              />
+            </ListItemButton>
+          );
+        })}
       </List>
     </Box>
   );

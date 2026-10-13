@@ -1,8 +1,8 @@
 # Sugestões de melhoria
 
 Cada item com quem sugeriu e quando. Os itens 1 a 5 foram feitos na F4. Dos itens 6
-a 21, a F8 fez todos menos o 14 (tamanho do texto, à espera do teste manual) e o 16
-(bateria de avaliação, depois da Etapa 12); o 21 foi feito na F7.
+a 21, a F8 fez todos menos o 14 e o 16 (bateria de avaliação, depois da Etapa 12); o 14
+foi feito na F8.1, e o 21, na F7.
 
 ## Feitos
 
@@ -39,7 +39,8 @@ Levantados no vídeo de navegação do sistema (Claude, 08/10/2026):
 13. **Início:** retirar "Você entrou como Psicólogo, com acesso
     administrativo". **Feito na F8.**
 14. **Tamanho do texto** em tabelas e rótulos, decidido depois de conferir numa
-    tela de 1920 px. **Pendente:** depende do teste manual do Erick.
+    tela de 1920 px. **Feito na F8.1:** body2, botões e células com 15 px, legendas com
+    13 px, linhas de tabela mais altas e o menu lateral maior.
 15. **Diálogo de reentrada** com texto conforme a tela ("Entrar e continuar"
     no assistente, "Entrar e salvar" nas telas clínicas). **Feito na F8.**
 

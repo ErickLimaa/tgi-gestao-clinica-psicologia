@@ -33,6 +33,7 @@ import type { ErrosPorCampo } from "../../api/errosDeCampo";
 import { alterarPaciente, criarPaciente, obterPaciente } from "../../api/pacientes";
 import type { DadosPaciente, Paciente } from "../../api/tipos";
 import { useMensagens } from "../../componentes/Mensagens";
+import { RodapeDoCartao } from "../../componentes/RodapeDoCartao";
 import { cpfIncompleto, cpfParaApi, formatarCpf, mascararCpf, MENSAGEM_CPF_INCOMPLETO } from "../../utilitarios/cpf";
 import { dataParaApi, hojeNaClinica, idadeHoje } from "../../utilitarios/datas";
 import { valorParaApi, valorParaCampo } from "../../utilitarios/dinheiro";
@@ -445,16 +446,17 @@ export function TelaFormularioPaciente() {
             </Stack>
           </>
         )}
-      </Paper>
 
-      <Stack direction="row" spacing={2} sx={{ mt: 3 }}>
-        <Button type="submit" variant="contained" size="large" disabled={enviando}>
-          {enviando ? "Salvando..." : "Salvar"}
-        </Button>
-        <Button component={LinkDoRoteador} to={voltarPara} size="large" disabled={enviando}>
-          Cancelar
-        </Button>
-      </Stack>
+        {/* F8.1: Cancelar e Salvar no rodapé do cartão, à direita. */}
+        <RodapeDoCartao>
+          <Button component={LinkDoRoteador} to={voltarPara} variant="outlined" size="large" disabled={enviando}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="contained" size="large" disabled={enviando}>
+            {enviando ? "Salvando..." : "Salvar"}
+          </Button>
+        </RodapeDoCartao>
+      </Paper>
     </Box>
   );
 }

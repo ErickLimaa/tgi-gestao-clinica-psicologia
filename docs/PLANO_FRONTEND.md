@@ -144,6 +144,7 @@ commit, como no backend.
 | **F6** (concluída) | Configurações (atendimento, grade de horários e Google), Minha conta, usuários com senha provisória e auditoria (`docs/ETAPA_F6.md`; decisões na seção 14) |
 | **F7** (concluída) | Assistente de IA, com menção `@`, pseudonimização, aprovação de sugestões e o cartão da tela inicial (`docs/ETAPA_F7.md`; decisões na seção 15) |
 | **F8** (concluída) | Ajustes visuais (largura, colunas, botões, menus, telefone e cadastro sem preenchimento automático) e do assistente (nome sem `@` recusado, "Agendar" nos horários livres e exemplos), e os atendimentos por mês no paciente (`docs/ETAPA_F8.md`; decisões na seção 16) |
+| **F8.1** (concluída) | Ajuste visual pelos mockups: texto maior, fundo cinza com cartões brancos, indicadores na tela inicial, assistente em cartão, botões no rodapé dos formulários e menu com o item ativo marcado (decisões na seção 17) |
 
 A ordem segue a dependência das telas e deixa a IA por último, porque ela usa a
 agenda pronta para aprovar sugestões.
@@ -731,7 +732,7 @@ de sistema (DF8-10) e a rota dos atendimentos por mês (DF8-13).
   Configurações (Atendimento e Google lado a lado, a grade embaixo), detalhe do paciente
   (rótulo e valor em duas colunas de pares) e prontuário (campos à esquerda, Sessões e
   Encerramentos à direita). O assistente fica centralizado em 900 px, com o campo na mesma
-  largura. O jsdom não aplica as larguras de tela, então as colunas são conferidas no teste
+  largura (revisto na F8.1, DF8.1-4: largura do conteúdo, com mensagens de até 70 %). O jsdom não aplica as larguras de tela, então as colunas são conferidas no teste
   manual.
 - **DF8-2. Padrão de botões.** Principal cheio, secundária com contorno, destrutiva em
   texto vermelho, separada das outras. "Limpar conversa" é botão com contorno, ao lado do
@@ -801,4 +802,50 @@ de sistema (DF8-10) e a rota dos atendimentos por mês (DF8-13).
   Seção em `telas/pacientes/AtendimentosPorMes.tsx`.
 
 **Pendente:** o tamanho do texto (item 14 do `SUGESTOES.md`) fica para depois do passo 2
-do teste manual.
+do teste manual. Feito na F8.1 (DF8.1-1).
+
+
+## 17. Decisões da Etapa F8.1 (ajuste visual)
+
+Só frontend, sem biblioteca nova e sem mudar regra. Referência: os mockups
+`docs/mockup_inicio.png`, `docs/mockup_assistente_vazio.png` e
+`docs/mockup_assistente_conversa.png`, com dados inventados.
+
+- **DF8.1-1. Tamanho do texto (item 14 do `SUGESTOES.md`).** No tema: `body1` continua com
+  16 px; `body2`, botões e células de tabela passam a 15 px; `caption`, a 13 px. A linha
+  da tabela compacta passa de cerca de 33 px para cerca de 44 px (`sizeSmall` com 10 px em
+  cima e embaixo). O menu lateral tem texto de 17 px e ícones de 26 px. O conteúdo continua
+  em até 1200 px, então cabe em 1366 px.
+- **DF8.1-2. Fundo e cartões.** Fundo das páginas `#F4F6F6` (`MARCA.cores.fundoPagina`, o
+  `background.default`), cartões brancos com borda `#E1E7E6` (`MARCA.cores.bordaCartao`) e
+  cantos de 8 px, pelo `MuiPaper` com contorno no tema, em todas as telas. O `tema.test.ts`
+  confere o texto escuro e o secundário sobre o fundo cinza (4,5:1), o item ativo do menu e
+  as cores dos indicadores.
+- **DF8.1-3. Tela inicial.** A data de hoje por extenso abaixo da saudação. Três
+  indicadores no topo, com número grande e "Abrir" (`telas/inicio/Indicadores.tsx`), cada
+  um só para quem já via o bloco correspondente:
+  - **Atendimentos hoje** (todos), que abre a agenda;
+  - **Cobranças vencidas** (secretária e psicólogo), em cor de alerta acima de zero, com o
+    valor em aberto numa linha pequena abaixo do rótulo, e que abre o Financeiro já em
+    "Só vencidas", pelo estado da navegação. O bloco antigo das vencidas saiu;
+  - **Sessões sem registro** (psicólogo), cujo "Abrir" rola até o bloco de mesmo nome na
+    própria tela e põe o foco no título dele.
+  Os dados são carregados uma vez pela tela e entregues aos indicadores e aos blocos, sem
+  chamada nova. Depois vêm o cartão do assistente e, a partir de telas médias,
+  "Atendimentos de hoje" (com "Ver agenda") e "Sessões sem registro" lado a lado. O bloco
+  "Atendimentos realizados sem sessão registrada" passou a se chamar "Sessões sem registro".
+- **DF8.1-4. Assistente. Revê a DF8-1:** a conversa ocupa a largura do conteúdo (até
+  1200 px), e cada mensagem fica limitada a cerca de 70 % dela em telas largas. A conversa
+  fica num cartão da altura da tela, com rolagem própria e o campo fixo no rodapé do
+  cartão. Conversa vazia: "Como posso ajudar?", "Escolha um exemplo ou escreva a sua
+  pergunta." e os quatro exemplos em cartões, com a categoria em cima (Agenda, Agenda,
+  Financeiro e Faltas). Cada resposta traz o rótulo "ASSISTENTE". As contagens do resumo de
+  atendimentos e das faltas aparecem em mini cartões. "Limpar conversa", com contorno, à
+  direita do título, só com conversa. O rótulo "Pergunta" do campo ficou só para leitores
+  de tela, e o campo mostra a orientação sobre o `@`.
+- **DF8.1-5. Formulários de página.** Os botões ficam dentro do cartão, no rodapé, à
+  direita (`componentes/RodapeDoCartao.tsx`), com Cancelar (contorno) antes de Salvar:
+  Novo e Editar paciente, a troca de senha em Minha conta e o "Salvar atendimento" das
+  Configurações. Onde não havia Cancelar, nenhum foi criado.
+- **DF8.1-6. Menu lateral.** O item ativo tem uma barra de 4 px na cor acessível à
+  esquerda, fundo claro da marca (`MARCA.cores.fundoDestaque`) e texto em negrito.

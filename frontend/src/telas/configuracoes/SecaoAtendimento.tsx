@@ -23,6 +23,7 @@ import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { obterConfiguracao, salvarConfiguracao } from "../../api/configuracao";
 import type { ConfiguracaoAtendimento } from "../../api/tipos";
 import { useMensagens } from "../../componentes/Mensagens";
+import { RodapeDoCartao } from "../../componentes/RodapeDoCartao";
 
 export const MENSAGEM_CONFIGURACAO_ALTERADA =
   "Outra pessoa alterou esta configuração. Os dados foram recarregados.";
@@ -206,12 +207,12 @@ export function SecaoAtendimento({ psicologoId }: { psicologoId: string }) {
                 label="Cobrar cancelamento tardio"
               />
             </Box>
-            <Box>
-              <Button type="submit" variant="contained" disabled={salvando}>
-                {salvando ? "Salvando..." : "Salvar atendimento"}
-              </Button>
-            </Box>
           </Stack>
+          <RodapeDoCartao>
+            <Button type="submit" variant="contained" disabled={salvando}>
+              {salvando ? "Salvando..." : "Salvar atendimento"}
+            </Button>
+          </RodapeDoCartao>
         </Box>
       )}
     </Paper>
