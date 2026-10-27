@@ -209,8 +209,9 @@ function HorariosLivres({ dados }: { dados: DadosHorariosLivres }) {
   // Agrupados pelo dia, na ordem em que vieram.
   const dias = new Map<string, { inicio: string; fim: string }[]>();
 
-  // DF8-11: abre a agenda com o Novo agendamento já no início do intervalo.
-  // Os dados vão pelo estado da navegação, nunca pelo endereço.
+  // DF8-11: um botão só, no fim da resposta, abre a agenda com o Novo
+  // agendamento no início do primeiro intervalo livre da lista. Os dados vão
+  // pelo estado da navegação, nunca pelo endereço.
   function agendar(inicio: string) {
     if (!usuario) {
       return;
@@ -236,22 +237,20 @@ function HorariosLivres({ dados }: { dados: DadosHorariosLivres }) {
               {dia}:
               <Box component="span" sx={{ display: "inline-flex", flexWrap: "wrap", columnGap: 2, rowGap: 0.5, ml: 1 }}>
                 {lista.map((h) => (
-                  <Box component="span" key={h.inicio} sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+                  <Box component="span" key={h.inicio}>
                     {`${formatarHora(h.inicio)} às ${formatarHora(h.fim)}`}
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      sx={{ py: 0, minWidth: 0 }}
-                      aria-label={`Agendar em ${dia} às ${formatarHora(h.inicio)}`}
-                      onClick={() => agendar(h.inicio)}
-                    >
-                      Agendar
-                    </Button>
                   </Box>
                 ))}
               </Box>
             </Typography>
           ))}
+        </Box>
+      )}
+      {horarios.length > 0 && (
+        <Box sx={{ mt: 1.5 }}>
+          <Button variant="outlined" size="small" onClick={() => agendar(horarios[0].inicio)}>
+            Agendar horário
+          </Button>
         </Box>
       )}
     </>

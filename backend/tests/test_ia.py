@@ -39,6 +39,7 @@ from app.modulos.ia.funcoes import (
     AVISO_SEM_FILTRO_DE_PACIENTE,
     DESCRICAO_DAS_FUNCOES,
     FUNCOES_COM_FILTRO_DE_PACIENTE,
+    REGRA_HORARIOS_LIVRES,
     REGRA_PACIENTE_NO_PARAMETRO,
     REGRA_PERIODOS,
     REGRA_SEM_TERMO_TECNICO,
@@ -710,6 +711,8 @@ def test_parametro_paciente_e_opcional_nas_funcoes():
     for nome in (*FUNCOES_COM_FILTRO_DE_PACIENTE, "sugerir_agendamento", "sugerir_cancelamento"):
         assert "paciente" in parametros[nome]["properties"], nome
         assert "paciente" not in parametros[nome]["required"], nome
+        # Aceita null: o modelo manda "paciente": null sem paciente citado (0.23.1)
+        assert parametros[nome]["properties"]["paciente"]["type"] == ["string", "null"], nome
     assert "paciente" not in parametros["horarios_livres"]["properties"]
     assert parametros["sugerir_agendamento"]["required"] == ["inicio", "modalidade"]
 
@@ -849,6 +852,107 @@ def test_sugestao_sem_paciente_tem_texto_fixo_sem_token(cliente, conexao, groq, 
     assert agendamentos_de(conexao, c.paciente) == []
 
 
+# --------------------------------------------------------------------------
+# Paciente nulo ou vazio (0.23.1)
+# --------------------------------------------------------------------------
+
+_SEM_PACIENTE = pytest.mark.parametrize("vazio", [None, "", "   "], ids=["null", "vazio", "espacos"])
+
+
+@_SEM_PACIENTE
+@pytest.mark.parametrize("funcao, argumentos, todos", [
+    ("cobrancas_pendentes", {}, {"quantidade": 4, "total_em_aberto": "465.00"}),
+    ("resumo_atendimentos", _SEMANA, {"total": 4}),
+])
+def test_paciente_nulo_ou_vazio_e_consulta_sem_filtro(cliente, conexao, groq, c, dois_pacientes,
+                                                      vazio, funcao, argumentos, todos):
+    groq.programar(chama(funcao, paciente=vazio, **argumentos), texto())
+
+    resposta = perguntar_ok(cliente, c.ana, "Quais cobranças estão pendentes?")
+
+    for chave, valor in todos.items():
+        assert resposta["dados"][chave] == valor, chave
+    assert "paciente" not in resposta["dados"]
+    assert resposta["texto"] == "Resposta redigida pelo modelo."
+    assert len(groq.requisicoes) == 2
+    [linha] = interacoes(conexao)
+    assert (linha["tipo_uso"], linha["resultado"], linha["funcao_chamada"]) == (
+        "consulta_gestao", "respondido", funcao,
+    )
+
+
+@_SEM_PACIENTE
+@pytest.mark.parametrize("funcao, argumentos, esperado", [
+    ("sugerir_agendamento", {"inicio": "2026-01-13T10:00", "modalidade": "presencial"},
+     TEXTO_AGENDAMENTO_SEM_PACIENTE),
+    ("sugerir_cancelamento", {"inicio": "2026-01-13T10:00"}, TEXTO_CANCELAMENTO_SEM_PACIENTE),
+])
+def test_sugestao_com_paciente_nulo_ou_vazio_nao_e_informado(cliente, groq, c, vazio, funcao,
+                                                            argumentos, esperado):
+    groq.programar(chama(funcao, paciente=vazio, **argumentos))
+
+    resposta = perguntar_ok(cliente, c.ana, "Agende uma consulta para terça às 10h.")
+
+    assert resposta["texto"] == esperado
+    assert resposta["dados"] == {"situacao": "paciente_nao_informado"}
+    assert resposta["sugestao"] is None
+    assert len(groq.requisicoes) == 1
+
+
+def test_groq_recusa_a_chamada_de_funcao_responde_503_e_registra_no_log(
+    cliente, conexao, groq, c, caplog
+):
+    """O 400 tool_use_failed do Groq (o "paciente": null antes da 0.23.1) vira o 503 de
+    indisponível. O log traz status, tipo, código e mensagem, e nada da conversa."""
+    caplog.set_level(logging.WARNING)
+    gerado = "texto-gerado-pelo-modelo-5521"
+    pergunta = "Quais cobranças estão pendentes? pergunta-9034"
+
+    def recusa(requisicao):
+        return httpx.Response(400, json={"error": {
+            "message": "tool call validation failed: parameters for tool cobrancas_pendentes "
+                       "did not match schema: errors: [`/paciente`: expected string, but got null]",
+            "type": "invalid_request_error",
+            "code": "tool_use_failed",
+            "failed_generation": gerado,
+        }})
+
+    groq.programar(recusa)
+
+    resposta = perguntar(cliente, c.ana, pergunta)
+
+    assert resposta.status_code == 503
+    assert resposta.json() == {
+        "detalhe": "O assistente não está disponível agora. Tente de novo em alguns minutos."
+    }
+    [linha] = interacoes(conexao)
+    assert (linha["tipo_uso"], linha["resultado"], linha["funcao_chamada"]) == (
+        "consulta_gestao", "erro", None,
+    )
+    [registro] = [r for r in caplog.records if r.getMessage().startswith("Erro do Groq")]
+    assert registro.levelno == logging.WARNING
+    mensagem = registro.getMessage()
+    assert "status=400" in mensagem
+    assert "tipo=invalid_request_error" in mensagem
+    assert "codigo=tool_use_failed" in mensagem
+    assert "chamada_com_funcao=sim" in mensagem
+    assert "`/paciente`: expected string, but got null" in mensagem
+    for proibido in (gerado, "pergunta-9034", "chave-de-teste"):
+        assert proibido not in caplog.text, proibido
+
+
+def test_mensagem_do_erro_do_groq_no_log_e_cortada_em_300_caracteres(cliente, groq, c, caplog):
+    caplog.set_level(logging.WARNING)
+    groq.programar(lambda requisicao: httpx.Response(
+        400, json={"error": {"message": "x" * 1000, "code": "outro"}}
+    ))
+
+    assert perguntar(cliente, c.ana).status_code == 503
+
+    [registro] = [r for r in caplog.records if r.getMessage().startswith("Erro do Groq")]
+    assert registro.getMessage().endswith("mensagem=" + "x" * 300)
+
+
 @pytest.mark.parametrize("funcao, argumentos", [
     ("resumo_atendimentos", _SEMANA),
     ("resumo_financeiro", _SEMANA),
@@ -901,6 +1005,20 @@ def test_instrucao_pede_texto_simples(cliente, groq, c):
     primeira = groq.corpos()[0]["messages"][0]
     assert primeira["role"] == "system"
     assert REGRA_TEXTO_SIMPLES in primeira["content"]
+
+
+def test_instrucao_pede_resumo_sem_repetir_os_horarios_livres(cliente, groq, c):
+    """A lista já aparece na tela: o modelo resume em uma frase (0.23.2)."""
+    groq.programar(chama("horarios_livres", de="2026-01-05", ate="2026-01-11"), texto())
+
+    perguntar_ok(cliente, c.ana, "Quais são meus horários livres?")
+
+    assert "resuma em uma frase" in REGRA_HORARIOS_LIVRES
+    assert "não repita os horários no texto" in REGRA_HORARIOS_LIVRES
+    assert len(groq.corpos()) == 2
+    for corpo in groq.corpos():
+        assert corpo["messages"][0]["role"] == "system"
+        assert REGRA_HORARIOS_LIVRES in corpo["messages"][0]["content"]
 
 
 def test_resposta_traz_a_funcao_chamada(cliente, conexao, groq, c):

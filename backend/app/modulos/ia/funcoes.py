@@ -111,6 +111,12 @@ REGRA_CANCELAMENTOS = (
     "cancelamentos feitos pelo paciente."
 )
 
+# A lista de horários já aparece na tela, no quadro de dados (0.23.2).
+REGRA_HORARIOS_LIVRES = (
+    "Nas respostas de horarios_livres, resuma em uma frase, por exemplo quantos dias têm "
+    "horários livres, e não repita os horários no texto: a lista já aparece na tela."
+)
+
 REGRA_PERIODOS = (
     "Quando a pergunta falar em hoje, esta semana, semana passada, semana que vem, este mês "
     "ou mês passado, use exatamente as datas da lista de períodos."
@@ -154,6 +160,7 @@ def instrucao_de_sistema(hoje: date, fuso_horario: str) -> str:
         f"- {REGRA_SUGESTAO_SEMPRE}\n"
         f"- {REGRA_ATENDIMENTOS_REALIZADOS}\n"
         f"- {REGRA_CANCELAMENTOS}\n"
+        f"- {REGRA_HORARIOS_LIVRES}\n"
         f"- {REGRA_SEM_TERMO_TECNICO}\n"
         "- Para responder, use sempre uma das funções disponíveis, uma única vez. Nunca "
         "chame mais de uma função, nem em paralelo.\n"
@@ -177,11 +184,13 @@ _PERIODO = {
     "de": {"type": "string", "description": "Data inicial, incluída, no formato AAAA-MM-DD."},
     "ate": {"type": "string", "description": "Data final, incluída, no formato AAAA-MM-DD."},
 }
+# Aceita null: o modelo manda "paciente": null quando não há paciente citado, e o
+# Groq recusava a chamada inteira (400, tool_use_failed) com o tipo só string (0.23.1).
 _PACIENTE = {
-    "type": "string",
+    "type": ["string", "null"],
     "description": (
         "Marcador do paciente citado na pergunta, sem o @, como P1. Opcional: só quando "
-        "a pergunta citar um paciente."
+        "a pergunta citar um paciente. Sem paciente citado, omita ou envie null."
     ),
 }
 _INICIO = {
@@ -328,9 +337,16 @@ def executar(nome: str, argumentos_json: str, contexto: Contexto) -> ResultadoFu
         return _texto_fixo(PACIENTE_NAO_IDENTIFICADO, TEXTO_PACIENTE_NAO_IDENTIFICADO)
 
 
+def _sem_paciente(argumentos: dict) -> bool:
+    """Parâmetro ausente, null ou texto vazio (inclusive só com espaços): nenhum paciente
+    citado. Nunca conta como marcador inexistente."""
+    marcador = argumentos.get("paciente")
+    return marcador is None or (isinstance(marcador, str) and not marcador.strip())
+
+
 def _filtro(argumentos: dict, ctx: Contexto) -> dict | None:
     """O paciente do parâmetro opcional, ou None sem o parâmetro."""
-    if argumentos.get("paciente") in (None, ""):
+    if _sem_paciente(argumentos):
         return None
     paciente = _paciente_da_mencao(argumentos, ctx)
     if paciente is None:
@@ -457,7 +473,7 @@ def _faltas_no_periodo(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
 def _sugerir_agendamento(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
     # O paciente vem antes dos outros argumentos: sem ele, o texto fixo pede a
     # citação, qualquer que seja o resto do pedido.
-    if argumentos.get("paciente") in (None, ""):
+    if _sem_paciente(argumentos):
         return _texto_fixo(PACIENTE_NAO_INFORMADO, TEXTO_AGENDAMENTO_SEM_PACIENTE)
     paciente = _paciente_da_mencao(argumentos, ctx)
     if paciente is None:
@@ -485,7 +501,7 @@ def _sugerir_agendamento(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
 
 
 def _sugerir_cancelamento(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
-    if argumentos.get("paciente") in (None, ""):
+    if _sem_paciente(argumentos):
         return _texto_fixo(PACIENTE_NAO_INFORMADO, TEXTO_CANCELAMENTO_SEM_PACIENTE)
     paciente = _paciente_da_mencao(argumentos, ctx)
     if paciente is None:

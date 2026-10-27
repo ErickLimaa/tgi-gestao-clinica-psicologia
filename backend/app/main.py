@@ -47,7 +47,7 @@ MENSAGENS_HTTP = {
 MENSAGEM_HTTP_GENERICA = "Não foi possível atender a requisição."
 
 log = logging.getLogger(__name__)
-VERSAO = "0.23.0"
+VERSAO = "0.23.2"
 
 
 def registrar_tratadores(app: FastAPI) -> None:

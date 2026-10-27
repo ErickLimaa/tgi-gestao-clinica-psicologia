@@ -66,7 +66,9 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   os ajustes do teste real com o Groq (períodos, aviso e termos) na `0.21.1`, a nova
   frase fixa de fora de escopo na `0.21.2` e o filtro por paciente nas funções da IA na
   `0.22.0`, e a F8 (ajustes visuais e do assistente, com o nome sem `@` recusado e os
-  atendimentos por mês do paciente), a `0.23.0`.
+  atendimentos por mês do paciente), a `0.23.0`, com a correção do `paciente` nulo nas
+  funções da IA e o log do erro do Groq na `0.23.1` e o resumo dos horários livres em uma
+  frase na `0.23.2`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -689,6 +691,25 @@ A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/202
   os dele com o paciente, como no financeiro (D-E8-2). Administrador: 403. Paciente
   inexistente: 404. **Exceção à D-E5-2**, decidida pelo Erick: as outras rotas de pacientes
   continuam abertas a qualquer usuário logado.
+
+- **`paciente` nulo nas funções da IA (0.23.1).** O modelo mandava `"paciente": null` em
+  `cobrancas_pendentes` sem paciente citado, e o Groq recusava a chamada antes de chegar ao
+  backend (400, `tool_use_failed`), que virava o 503 "O assistente não está disponível
+  agora.". O `_PACIENTE` das seis funções que o recebem passou a `"type": ["string",
+  "null"]`, fora do `required`. No backend (`_sem_paciente`, em `ia/funcoes.py`), ausente,
+  `null`, texto vazio ou só com espaços são ausência de paciente: sem filtro nas consultas e
+  `paciente_nao_informado` nas sugestões, nunca marcador inexistente. Outro tipo continua
+  resposta inválida (`erro`).
+- **Log do erro do Groq (0.23.1).** No status 400 ou maior, `ia/groq.py` grava uma linha
+  `WARNING` "Erro do Groq: status=... tipo=... codigo=... chamada_com_funcao=sim|nao
+  mensagem=...", com a mensagem do Groq cortada em 300 caracteres; na falha de conexão, só o
+  tipo do erro. Nunca o corpo da requisição, a pergunta, a chave nem o `failed_generation`,
+  que traz o texto gerado pelo modelo. A resposta ao usuário não muda.
+- **Horários livres sem repetir a lista (0.23.2).** `REGRA_HORARIOS_LIVRES`, em
+  `ia/funcoes.py`: nas respostas de `horarios_livres`, o modelo resume em uma frase (por
+  exemplo, quantos dias têm horários livres) e não repete os horários no texto, porque a
+  lista já aparece no quadro de dados. Na tela, um botão só, "Agendar horário", embaixo da
+  lista, abre o Novo agendamento no início do primeiro intervalo (DF8-11, revista).
 
 ### Decisões da F3 no backend (agenda no frontend)
 

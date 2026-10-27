@@ -11,12 +11,15 @@ O ``httpx.Client`` vem de fora: em produção, o da dependência
 Toda chamada tem tempo limite de 20 segundos, informado em cada requisição.
 
 Nada da conversa vai para o log: nem a pergunta, nem a resposta, nem os
-argumentos das funções.
+argumentos das funções. Na falha, o log recebe só o tipo do erro de conexão ou,
+no erro HTTP, o status, o tipo, o código e a mensagem devolvidos pelo Groq
+(0.23.1), nunca o corpo enviado, a chave nem o ``failed_generation``.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from typing import Iterator
 
@@ -25,6 +28,8 @@ import httpx
 from app import config as modulo_config
 
 TEMPO_LIMITE_SEGUNDOS = 20
+
+log = logging.getLogger(__name__)
 
 MENSAGEM_DEMOROU = "O assistente demorou demais para responder. Tente de novo em instantes."
 MENSAGEM_LIMITE = (
@@ -103,13 +108,38 @@ class ClienteIa:
         except httpx.TimeoutException as erro:
             raise FalhaIa(MENSAGEM_DEMOROU) from erro
         except httpx.HTTPError as erro:
+            log.warning("Falha de conexão com o Groq (%s).", type(erro).__name__)
             raise FalhaIa(MENSAGEM_FORA_DO_AR) from erro
 
+        if resposta.status_code >= 400:
+            _registrar_erro_do_provedor(resposta, pode_chamar_funcao)
         if resposta.status_code == 429:
             raise FalhaIa(MENSAGEM_LIMITE)
         if resposta.status_code >= 400:
             raise FalhaIa(MENSAGEM_FORA_DO_AR)
         return _ler_resposta(resposta)
+
+
+def _registrar_erro_do_provedor(resposta: httpx.Response, pode_chamar_funcao: bool) -> None:
+    """Registra só o status, o tipo, o código e a mensagem do erro devolvidos pelo
+    Groq, e se era a chamada que pode chamar função. Nunca o corpo enviado, a
+    pergunta, a chave nem o ``failed_generation``, que traz o texto gerado pelo
+    modelo. Foi o que mostrou o "paciente": null recusado pelo Groq (0.23.1).
+    """
+    try:
+        erro = resposta.json().get("error") or {}
+    except (ValueError, AttributeError):
+        erro = {}
+    if not isinstance(erro, dict):
+        erro = {}
+    log.warning(
+        "Erro do Groq: status=%s tipo=%s codigo=%s chamada_com_funcao=%s mensagem=%s",
+        resposta.status_code,
+        erro.get("type"),
+        erro.get("code"),
+        "sim" if pode_chamar_funcao else "nao",
+        str(erro.get("message"))[:300],
+    )
 
 
 def _ler_resposta(resposta: httpx.Response) -> RespostaModelo:

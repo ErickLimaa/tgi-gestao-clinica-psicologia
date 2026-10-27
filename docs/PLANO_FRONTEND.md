@@ -784,11 +784,13 @@ de sistema (DF8-10) e a rota dos atendimentos por mês (DF8-13).
   total) e `REGRA_CANCELAMENTOS` (cancelamentos em geral pela `resumo_atendimentos`;
   `faltas_no_periodo` só para faltas e cancelamentos pelo paciente). As descrições das duas
   funções dizem o mesmo.
-- **DF8-11. "Agendar" nos horários livres.** Cada intervalo da resposta de
-  `horarios_livres` tem o botão "Agendar", que abre a agenda pelo estado da navegação
-  (`EstadoAgenda.novoInicio`, hora de relógio da clínica) com o Novo agendamento já na data
-  e no início do intervalo. O paciente é escolhido pelo psicólogo. Nada vai para o
-  endereço.
+- **DF8-11. "Agendar horário" nos horários livres.** A resposta de `horarios_livres` tem um
+  botão só, "Agendar horário" (com contorno), embaixo da lista, alinhado à esquerda, que abre
+  a agenda pelo estado da navegação (`EstadoAgenda.novoInicio`, hora de relógio da clínica)
+  com o Novo agendamento já na data e no início do primeiro intervalo livre da lista. Sem
+  intervalos livres, o botão não aparece. O paciente é escolhido pelo psicólogo. Nada vai
+  para o endereço. Revisão de 27/10/2026: antes, cada intervalo tinha o próprio botão
+  "Agendar".
 - **DF8-12. Exemplos na conversa vazia.** Quatro perguntas clicáveis
   (`EXEMPLOS_DE_PERGUNTA`), que somem quando a conversa começa. Clicar envia a pergunta.
 - **DF8-13. Atendimentos por mês no detalhe do paciente.** Rota nova

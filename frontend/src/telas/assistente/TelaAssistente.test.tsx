@@ -487,26 +487,46 @@ describe("assistente: F8", () => {
     expect(screen.queryByText(detalhe)).toBeNull();
   });
 
-  it("Agendar num horário livre abre o Novo agendamento na agenda, sem nada no endereço (DF8-11)", async () => {
+  it("Agendar horário abre o Novo agendamento no primeiro intervalo livre, sem nada no endereço (DF8-11)", async () => {
     abrir({
       [PERGUNTAS]: respostaJson(200, HORARIOS_LIVRES),
       "GET /api/usuarios/psicologos": respostaJson(200, [{ id: PSICOLOGA.id, nome: PSICOLOGA.nome }]),
       [`GET /api/usuarios/${PSICOLOGA.id}/horarios`]: respostaJson(200, GRADE),
       [`GET /api/usuarios/${PSICOLOGA.id}/configuracao`]: respostaJson(200, CONFIGURACAO),
       [`GET /api/usuarios/${PSICOLOGA.id}/horarios-livres`]: respostaJson(200, [
+        { inicio: "2026-10-07T08:00:00-03:00", fim: "2026-10-07T12:00:00-03:00" },
         { inicio: "2026-10-07T14:00:00-03:00", fim: "2026-10-07T18:00:00-03:00" },
       ]),
       "GET /api/agendamentos": respostaJson(200, []),
     });
     await perguntarSemMencao("Quais são meus horários livres?");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Agendar em 07/10/2026 às 14:00" }));
+    const dados = await screen.findByRole("group", { name: "Dados da resposta" });
+    // Um botão só, no fim da resposta, e nenhum por intervalo
+    expect(within(dados).getAllByRole("button")).toHaveLength(1);
+    expect(within(dados).queryByRole("button", { name: /^Agendar em/ })).toBeNull();
+    fireEvent.click(within(dados).getByRole("button", { name: "Agendar horário" }));
 
     const dialogo = await screen.findByRole("dialog", { name: "Novo agendamento" });
     expect(await within(dialogo).findByText("Horários livres em quarta-feira, 7 de outubro")).toBeTruthy();
     await waitFor(() =>
-      expect(within(dialogo).getByRole("button", { name: "14:00", pressed: true })).toBeTruthy(),
+      expect(within(dialogo).getByRole("button", { name: "08:00", pressed: true })).toBeTruthy(),
     );
     expect(screen.getByTestId("endereco").textContent).toBe("/agenda");
+  });
+
+  it("sem horários livres, o botão Agendar horário não aparece", async () => {
+    abrir({
+      [PERGUNTAS]: respostaJson(200, {
+        ...HORARIOS_LIVRES,
+        texto: "Você não tem horários livres.",
+        dados: { periodo: { de: "2026-10-07", ate: "2026-10-08" }, horarios: [] },
+      }),
+    });
+    await perguntarSemMencao("Quais são meus horários livres?");
+
+    const dados = await screen.findByRole("group", { name: "Dados da resposta" });
+    expect(within(dados).getByText("Nenhum horário livre no período.")).toBeTruthy();
+    expect(within(dados).queryByRole("button", { name: "Agendar horário" })).toBeNull();
   });
 });
