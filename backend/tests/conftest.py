@@ -53,6 +53,7 @@ CONFIGURACAO_DOS_TESTES = {
     "SMTP_SENHA": "",
     "EMAIL_REMETENTE_NOME": "MindCare",
     "FRONTEND_URL": "http://localhost:5173",
+    "DEMO_SENHA_PSICOLOGO": "",
 }
 os.environ.update(CONFIGURACAO_DOS_TESTES)
 

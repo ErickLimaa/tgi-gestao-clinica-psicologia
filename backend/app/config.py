@@ -12,7 +12,7 @@ import binascii
 import logging
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -41,6 +41,7 @@ PADROES = {
     "SMTP_SENHA": "",
     "EMAIL_REMETENTE_NOME": "MindCare",
     "FRONTEND_URL": "http://localhost:5173",
+    "DEMO_SENHA_PSICOLOGO": "",
 }
 
 log = logging.getLogger(__name__)
@@ -108,6 +109,10 @@ class Config:
     email_remetente_nome: str = PADROES["EMAIL_REMETENTE_NOME"]
     # Base do link enviado no e-mail, sem barra no fim
     frontend_url: str = PADROES["FRONTEND_URL"]
+    # Senha do psicólogo de demonstração, usada só pelo python -m app.dados_demo
+    # (Etapa 12.1). Opcional para o resto do sistema. Fora do repr, para nunca
+    # aparecer se a configuração for exibida.
+    demo_senha_psicologo: str = field(default="", repr=False)
 
     @property
     def em_desenvolvimento(self) -> bool:
@@ -275,6 +280,7 @@ def carregar(variaveis: dict[str, str] | None = None) -> Config:
         smtp_senha=_texto(variaveis, "SMTP_SENHA"),
         email_remetente_nome=_texto(variaveis, "EMAIL_REMETENTE_NOME"),
         frontend_url=_texto(variaveis, "FRONTEND_URL").rstrip("/"),
+        demo_senha_psicologo=_texto(variaveis, "DEMO_SENHA_PSICOLOGO"),
     )
 
 

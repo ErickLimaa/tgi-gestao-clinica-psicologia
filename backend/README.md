@@ -74,6 +74,76 @@ primeiro usuário é a dele mesmo, e não é provisória.
 A senha precisa ter pelo menos 10 caracteres, com letra maiúscula, letra minúscula, número
 e caractere especial.
 
+## Dados de demonstração
+
+Para a apresentação e os prints do artigo, um comando popula o banco com uma clínica
+fictícia: a psicóloga Helena Vasconcelos Prado, a configuração e a grade dela (segunda a
+sexta, manhã e tarde, sessões de 50 minutos), seis pacientes, a agenda das últimas 6 semanas
+até as próximas 2, prontuários, sessões, cobranças e pagamentos. As datas são calculadas a
+partir do dia em que o comando roda, no fuso da clínica.
+
+**O ideal é rodar o comando na véspera da reunião.** Assim, "hoje", "esta semana", "este
+mês", "mês passado" e os horários livres de "amanhã" têm dados. No dia 1 do mês, antes do
+primeiro horário da grade (ou quando os primeiros dias do mês caem no fim de semana), o
+"este mês" só tem os agendamentos futuros, sem atendimento realizado nem falta. Rodando numa
+sexta ou num sábado, "amanhã" cai no fim de semana, sem grade e sem horário livre.
+
+### Antes de rodar
+
+1. No `.env`, preencha a `DEMO_SENHA_PSICOLOGO` com a senha do psicólogo de demonstração,
+   seguindo a regra de senha do sistema. Ela nunca vai para o repositório.
+2. Confira que o `.env` tem a `CHAVES_CRIPTOGRAFIA` (o conteúdo clínico é cifrado) e o
+   `VALIDAR_DIGITO_CPF=false`. Os CPFs de demonstração têm o dígito verificador inválido de
+   propósito, para nunca coincidirem com o de uma pessoa real; com a validação ligada, as
+   telas recusariam editar esses pacientes.
+3. O `AMBIENTE` não pode ser `producao`: o comando recusa rodar.
+
+### Rodar
+
+Dentro da pasta `backend`, com o `.venv` ativo:
+
+```powershell
+python -m app.dados_demo
+```
+
+O comando imprime só um resumo, com as quantidades criadas e o e-mail de login
+(`helena.demo@mindcare-demo.example`). A senha é a da `DEMO_SENHA_PSICOLOGO`. Tudo é gravado
+numa transação só: qualquer erro desfaz tudo. O comando não grava auditoria nem
+interações do assistente e não chama o Google, o Groq ou o e-mail.
+
+Ele recusa rodar, sem gravar nada, quando o psicólogo de demonstração já existe no banco: o
+comando roda uma vez por banco. Se um CPF, o e-mail ou o CRP de demonstração coincidir com
+um dado que já existe, a transação inteira é desfeita, com a mensagem do dado repetido.
+
+- **Na máquina de desenvolvimento**, o comando roda no banco de trabalho, ao lado dos dados
+  que já existem, sem alterar nenhum. A agenda, o financeiro e o assistente da psicóloga de
+  demonstração ficam separados dos outros psicólogos; só a lista de pacientes mostra todos.
+  Os dados de demonstração podem simplesmente ficar nesse banco.
+- **Na máquina da apresentação**, o comando roda num banco novo, com as chaves do `.env`
+  daquela máquina. Nada é copiado entre máquinas.
+
+### Conferir pelo frontend
+
+Entre com o e-mail de demonstração e a senha da variável. A tela inicial mostra os
+indicadores (atendimentos de hoje, cobranças vencidas e sessões sem registro). A Agenda tem
+atendimentos realizados, faltas, cancelamentos e os próximos agendados; o Financeiro tem
+cobranças quitadas, parciais, pendentes, vencidas e uma cancelada por isenção; os
+Prontuários têm sessões finalizadas, uma em rascunho, uma com adendo e um prontuário
+encerrado por alta. No assistente, experimente "Quais cobranças estão pendentes?" e "Quais
+são meus horários livres amanhã?".
+
+### Começar de novo
+
+O banco não deixa apagar histórico clínico (sessão finalizada, adendo, encerramento e
+auditoria), e o comando não apaga nada. Para recomeçar na máquina da apresentação, recrie o
+banco pelo pgAdmin:
+
+1. Apague o banco (botão direito no banco, "Delete") e crie de novo, com o mesmo nome.
+2. No Query Tool do banco novo, rode o `sql/001_criacao_banco.sql`, o
+   `sql/002_senha_provisoria.sql` e o `sql/003_psicologo_administrativo.sql`, nessa ordem.
+3. Crie o administrador com `python -m app.criar_admin`.
+4. Rode `python -m app.dados_demo`.
+
 ## Autenticação
 
 Entre com `POST /api/auth/login`, informando `email` e `senha`. A resposta traz o token,
@@ -161,6 +231,7 @@ valor padrão. O arquivo `.env.example` lista todas.
 | `SMTP_SENHA` | vazio | Senha de app da mesma conta. Nunca vai para o repositório, log ou mensagem |
 | `EMAIL_REMETENTE_NOME` | `MindCare` | Nome que aparece para quem recebe |
 | `FRONTEND_URL` | `http://localhost:5173` | Base do link enviado no e-mail |
+| `DEMO_SENHA_PSICOLOGO` | vazio | Senha do psicólogo de demonstração, usada só por `python -m app.dados_demo`. Nunca vai para o repositório, log ou saída |
 
 Copie o `.env.example` para `.env` e preencha a senha do banco. O `.env` fica fora do
 repositório, e o `.env.example` guarda só o modelo.
@@ -462,6 +533,7 @@ backend/
 │   ├── erros_banco.py # traduz o erro do PostgreSQL em erro de negócio
 │   ├── db.py          # conexão e transação
 │   ├── criar_admin.py # comando que cria o primeiro usuário
+│   ├── dados_demo.py  # comando que popula a clínica de demonstração (Etapa 12.1)
 │   ├── tempo.py       # hoje() e no_fuso_da_clinica(), compartilhadas pelos módulos
 │   ├── base/          # RepositorioBase e ServicoBase, herdados por todos
 │   ├── seguranca/     # senha (Argon2id), token (JWT), usuário logado e criptografia (Fernet)

@@ -68,7 +68,7 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   `0.22.0`, e a F8 (ajustes visuais e do assistente, com o nome sem `@` recusado e os
   atendimentos por mês do paciente), a `0.23.0`, com a correção do `paciente` nulo nas
   funções da IA e o log do erro do Groq na `0.23.1` e o resumo dos horários livres em uma
-  frase na `0.23.2`.
+  frase na `0.23.2`, e a Etapa 12.1 (dados de demonstração), a `0.24.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -711,6 +711,47 @@ A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/202
   lista já aparece no quadro de dados. Na tela, um botão só, "Agendar horário", embaixo da
   lista, abre o Novo agendamento no início do primeiro intervalo (DF8-11, revista).
 
+### Decisões da Etapa 12.1 (dados de demonstração)
+
+Especificação em `docs/ETAPA12.md`. Comando `python -m app.dados_demo`, em `app/dados_demo.py`.
+
+- **Psicólogo de demonstração:** Helena Vasconcelos Prado, `helena.demo@mindcare-demo.example`
+  (`.example` é domínio reservado) e CRP `99/000001` (região inexistente), com
+  `senha_provisoria` falso. A senha vem da `DEMO_SENHA_PSICOLOGO` (opcional para o resto do
+  sistema, fora do `repr` da configuração), conferida pela regra de senha. Sem secretária.
+- **Recusas sem gravar nada:** `AMBIENTE=producao`, senha vazia ou fora da regra, sem
+  `CHAVES_CRIPTOGRAFIA` e o e-mail de demonstração já existente (a única leitura de dado
+  existente). CPF, e-mail ou CRP repetidos são recusados pelos índices únicos, e a transação
+  inteira é desfeita, com a mensagem do dado repetido, sem o valor.
+- **Sem serviço:** os serviços gravam auditoria, e o script não pode, então grava pelos
+  repositórios e aplica as regras ele mesmo. Regras de serviço contornadas, só de data no
+  passado: criar agendamento e série com início que já passou (D-E6-4 e D-E6-2). Nenhuma
+  regra do banco é contornada.
+- **Datas certas por INSERT explícito:** o agendamento cancelado entra com `cancelado_em`
+  antes do início, no mesmo momento usado no `cancelamento_tardio`, e a sessão finalizada,
+  com `finalizado_em` 3 horas depois do fim do atendimento, porque os repositórios gravam
+  `now()` nessas colunas. Os repositórios não mudam. `inativado_em` e o `criado_em` do adendo
+  e do encerramento ficam com o momento do script.
+- **Cobrança pela regra do sistema:** `valor_da_cobranca` e `sugerir_cobranca`, de
+  `financeiro/regras.py`. Realizado sempre cobra; falta segue a sugestão (cobra), com uma
+  falta sem cobrança por decisão do psicólogo (V1); cancelamento pelo paciente cobra só se
+  tardio; pelo profissional, nunca. Vencimento: data do atendimento mais 7 dias.
+- **Datas relativas a agora** (`planejar(agora)`, função pura): 6 semanas antes até 2
+  depois, na grade de segunda a sexta (08:00 às 12:00 e 14:00 às 18:00, sessões de 50 min
+  nas horas cheias). Fim até agora: realizado ou falta; início depois de agora: agendado, ou
+  confirmado nos dois próximos dias; o atendimento em andamento é pulado. O último realizado
+  do mês corrente vira falta com cobrança. **Limitação conhecida:** no dia 1 antes da grade,
+  ou com os primeiros dias do mês no fim de semana, "este mês" só tem agendamentos futuros;
+  numa sexta ou num sábado, "amanhã" não tem grade. O README recomenda rodar na véspera da
+  reunião.
+- **Dados:** seis pacientes fictícios (um menor com a mãe como responsável, um com nome
+  social de duas palavras, um com contato de emergência, valores diferentes e um inativo com
+  prontuário encerrado por alta), CPFs com dígito verificador inválido de propósito (exige
+  `VALIDAR_DIGITO_CPF=false`) e textos clínicos começando com "Registro fictício de
+  demonstração.", cifrados pelo `cripto.py`.
+- **Começar de novo:** o script não apaga nada. O README ensina a recriar o banco pelo
+  pgAdmin; no banco de desenvolvimento, os dados de demonstração ficam.
+
 ### Decisões da F3 no backend (agenda no frontend)
 
 - **DF3-6.** Só a listagem de agendamentos traz o nome do paciente
@@ -747,7 +788,10 @@ A numeração é fixa. A **ordem de execução** a partir da Etapa 5 é: 5, 6, 1
 9. Consulta do log de auditoria — **concluída**
 10. Google Calendar — **concluída**
 11. IA administrativa — **concluída**
-12. Testes ponta a ponta — 8ª depois da 5 — próxima
+12. Dados de demonstração e testes ponta a ponta — 8ª depois da 5 — em duas partes:
+    - 12.1. Dados de demonstração (`python -m app.dados_demo`) — **concluída**
+    - 12.2. Consolidação e cenários ponta a ponta pela API — próxima. Testes no navegador
+      só se o Erick aprovar uma biblioteca.
 13. Deploy — última
 
 Faça **uma etapa por vez**. Antes de escrever código, mostre a lista de arquivos que
@@ -973,6 +1017,7 @@ npm run build      # confere os tipos e gera dist/
 | `docs/PLANO_BACKEND.md` | Decisões aprovadas, divergências, bibliotecas e plano das etapas |
 | `docs/PLANO_FRONTEND.md` | Decisões, bibliotecas, regras e etapas do frontend |
 | `docs/ETAPA_RECUPERACAO_SENHA.md` | Especificação da etapa RS, recuperação de senha por e-mail |
+| `docs/ETAPA12.md` | Especificação da Etapa 12.1, dados de demonstração |
 | `docs/ANALISE_BACKEND.md` | Análise do modelo: tabelas, relacionamentos e regras por área |
 | `backend/sql/001_criacao_banco.sql` | O modelo do banco |
 | `backend/sql/testes_banco.sql` | 59 testes das regras do banco, usados no artigo |
