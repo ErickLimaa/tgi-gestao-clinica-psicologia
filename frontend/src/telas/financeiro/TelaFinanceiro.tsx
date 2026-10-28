@@ -38,7 +38,7 @@ import { listarPsicologos } from "../../api/usuarios";
 import { useAuth } from "../../auth/ContextoAuth";
 import { CampoBuscaPaciente } from "../../componentes/CampoBuscaPaciente";
 import type { PacienteEscolhido } from "../../componentes/CampoBuscaPaciente";
-import { formatarData, formatarDataHora, hojeNaClinica } from "../../utilitarios/datas";
+import { formatarData, formatarDataHora, hojeNaClinica, mesPorExtenso } from "../../utilitarios/datas";
 import { formatarDinheiro } from "../../utilitarios/dinheiro";
 import { doRelogio } from "../../utilitarios/relogio";
 import { NomePaciente } from "../pacientes/NomePaciente";
@@ -146,7 +146,7 @@ export function TelaFinanceiro() {
   const lista = cobrancas ?? [];
   const totais = totaisDasCobrancas(lista);
   const visiveis = lista.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
-  const nomeDoMes = dayjs.utc(mes).locale("pt-br").format("MMMM [de] YYYY");
+  const nomeDoMes = mesPorExtenso(mes);
 
   return (
     <Box>

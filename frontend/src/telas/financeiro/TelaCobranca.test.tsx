@@ -104,7 +104,7 @@ describe("detalhe da cobrança", () => {
     });
     fireEvent.click(screen.getByRole("link", { name: /06\/10\/2026, às 10:00/ }));
 
-    expect(await screen.findByRole("heading", { name: "terça-feira, 6 de outubro de 2026" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Terça-feira, 6 de outubro de 2026" })).toBeTruthy();
     expect(screen.getByTestId("endereco").textContent).toBe("/agenda");
   });
 });

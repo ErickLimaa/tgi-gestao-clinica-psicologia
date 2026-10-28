@@ -188,13 +188,13 @@ describe("detalhe do paciente: F8", () => {
     const api = await abrirDetalhe(ADULTO);
     const secao = await screen.findByRole("region", { name: "Atendimentos por mês" });
 
-    expect(await within(secao).findByText("outubro de 2026")).toBeTruthy();
+    expect(await within(secao).findByText("Outubro de 2026")).toBeTruthy();
     expect(within(secao).getByText("Últimos 12 meses.")).toBeTruthy();
     // Cabeçalho mais 12 meses
     expect(within(secao).getAllByRole("row")).toHaveLength(13);
-    const outubro = within(secao).getByText("outubro de 2026").closest("tr") as HTMLElement;
-    expect([...outubro.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["outubro de 2026", "3", "1", "2"]);
-    expect(within(secao).getByText("novembro de 2025")).toBeTruthy();
+    const outubro = within(secao).getByText("Outubro de 2026").closest("tr") as HTMLElement;
+    expect([...outubro.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["Outubro de 2026", "3", "1", "2"]);
+    expect(within(secao).getByText("Novembro de 2025")).toBeTruthy();
     expect(chamadas(api)).toContain(`GET /api/pacientes/${ADULTO.id}/atendimentos-por-mes`);
   });
 
@@ -203,7 +203,7 @@ describe("detalhe do paciente: F8", () => {
     const secao = await screen.findByRole("region", { name: "Atendimentos por mês" });
 
     expect(within(secao).getByText("Últimos 12 meses, só os seus atendimentos com este paciente.")).toBeTruthy();
-    expect(await within(secao).findByText("outubro de 2026")).toBeTruthy();
+    expect(await within(secao).findByText("Outubro de 2026")).toBeTruthy();
   });
 
   it("o administrador não vê a seção nem chama a rota (DF8-13)", async () => {

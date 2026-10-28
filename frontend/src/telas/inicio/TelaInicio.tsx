@@ -50,7 +50,7 @@ import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import type { AgendamentoListado, Psicologo, Usuario } from "../../api/tipos";
 import { listarPsicologos } from "../../api/usuarios";
 import { useAuth } from "../../auth/ContextoAuth";
-import { formatarDataHora, formatarHora, hojeNaClinica } from "../../utilitarios/datas";
+import { comPrimeiraMaiuscula, formatarDataHora, formatarHora, hojeNaClinica } from "../../utilitarios/datas";
 import { formatarDinheiro, somarValores } from "../../utilitarios/dinheiro";
 import { doRelogio, somarMinutos } from "../../utilitarios/relogio";
 import type { EstadoFinanceiro } from "../financeiro/TelaFinanceiro";
@@ -65,8 +65,7 @@ function comoErro(falha: unknown): string {
 
 /** "Terça-feira, 6 de outubro de 2026", no fuso da clínica. */
 export function hojePorExtenso(): string {
-  const texto = dayjs.utc(hojeNaClinica()).locale("pt-br").format("dddd, D [de] MMMM [de] YYYY");
-  return texto.charAt(0).toUpperCase() + texto.slice(1);
+  return comPrimeiraMaiuscula(dayjs.utc(hojeNaClinica()).locale("pt-br").format("dddd, D [de] MMMM [de] YYYY"));
 }
 
 interface Carga<T> {

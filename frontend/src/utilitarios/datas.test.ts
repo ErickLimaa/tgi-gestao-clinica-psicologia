@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import dayjs from "dayjs";
 
 import {
+  comPrimeiraMaiuscula,
   dataParaApi,
   formatarData,
   formatarDataHora,
@@ -9,6 +10,7 @@ import {
   hojeNaClinica,
   idadeEm,
   idadeHoje,
+  mesPorExtenso,
 } from "./datas";
 
 describe("datas no fuso da clínica", () => {
@@ -80,5 +82,19 @@ describe("idade no fuso da clínica", () => {
 
   it("a data do seletor vai como AAAA-MM-DD", () => {
     expect(dataParaApi(dayjs("2010-05-03"))).toBe("2010-05-03");
+  });
+});
+
+describe("mês por extenso", () => {
+  it("deixa maiúscula só a primeira letra, com o \"de\" em minúscula", () => {
+    expect(mesPorExtenso("2026-10")).toBe("Outubro de 2026");
+    expect(mesPorExtenso("2026-10-01")).toBe("Outubro de 2026");
+    expect(mesPorExtenso("2027-03")).toBe("Março de 2027");
+  });
+
+  it("não muda o resto do texto", () => {
+    expect(comPrimeiraMaiuscula("quarta-feira, 7 de outubro de 2026")).toBe("Quarta-feira, 7 de outubro de 2026");
+    expect(comPrimeiraMaiuscula("5 a 9 de outubro de 2026")).toBe("5 a 9 de outubro de 2026");
+    expect(comPrimeiraMaiuscula("")).toBe("");
   });
 });

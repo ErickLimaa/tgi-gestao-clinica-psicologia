@@ -1,11 +1,11 @@
 // Título do período por extenso, no cabeçalho próprio da agenda (DF3.1-1):
-// "5 a 9 de outubro de 2026" na semana, "quarta-feira, 7 de outubro de 2026"
-// no dia e "outubro de 2026" no mês. As datas são puras ("2026-10-05"), em
+// "5 a 9 de outubro de 2026" na semana, "Quarta-feira, 7 de outubro de 2026"
+// no dia e "Outubro de 2026" no mês. As datas são puras ("2026-10-05"), em
 // hora de relógio da clínica (DF3-1).
 
 import dayjs from "dayjs";
 
-import "../../utilitarios/datas";
+import { comPrimeiraMaiuscula, mesPorExtenso } from "../../utilitarios/datas";
 
 export type TipoDeVisao = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
 
@@ -43,10 +43,10 @@ export function diasVisiveis(inicio: string, fim: string, ocultos: number[]): st
 /** `inicio` e `fim` são o período da visão: a semana inteira, o dia ou o mês. */
 export function tituloDoPeriodo(tipo: TipoDeVisao, inicio: string, fim: string, ocultos: number[]): string {
   if (tipo === "dayGridMonth") {
-    return data(inicio).format("MMMM [de] YYYY");
+    return mesPorExtenso(inicio);
   }
   if (tipo === "timeGridDay") {
-    return data(inicio).format("dddd, D [de] MMMM [de] YYYY");
+    return comPrimeiraMaiuscula(data(inicio).format("dddd, D [de] MMMM [de] YYYY"));
   }
   const visiveis = diasVisiveis(inicio, fim, ocultos);
   if (visiveis.length === 0) {

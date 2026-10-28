@@ -233,10 +233,10 @@ describe("visual da agenda (DF3.1-1 e DF3.1-2)", () => {
     expect(await screen.findByRole("heading", { name: "5 a 9 de outubro de 2026" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Dia" }));
-    expect(await screen.findByRole("heading", { name: "terça-feira, 6 de outubro de 2026" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Terça-feira, 6 de outubro de 2026" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Mês" }));
-    expect(await screen.findByRole("heading", { name: "outubro de 2026" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Outubro de 2026" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mês" }).getAttribute("aria-pressed")).toBe("true");
   });
 

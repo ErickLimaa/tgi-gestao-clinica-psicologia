@@ -123,8 +123,8 @@ describe("título por extenso (DF3.1-1)", () => {
   });
 
   it("dia e mês", () => {
-    expect(tituloDoPeriodo("timeGridDay", "2026-10-07", "2026-10-08", [])).toBe("quarta-feira, 7 de outubro de 2026");
-    expect(tituloDoPeriodo("dayGridMonth", "2026-10-01", "2026-11-01", [0, 6])).toBe("outubro de 2026");
+    expect(tituloDoPeriodo("timeGridDay", "2026-10-07", "2026-10-08", [])).toBe("Quarta-feira, 7 de outubro de 2026");
+    expect(tituloDoPeriodo("dayGridMonth", "2026-10-01", "2026-11-01", [0, 6])).toBe("Outubro de 2026");
   });
 
   it("dias visíveis pulam os ocultos", () => {

@@ -78,3 +78,18 @@ export function idadeHoje(nascimento: string): number {
 export function dataParaApi(data: Dayjs): string {
   return data.format("YYYY-MM-DD");
 }
+
+/**
+ * Só a primeira letra do texto em maiúscula, para o texto que abre um título ou
+ * uma célula: "outubro de 2026" vira "Outubro de 2026", e o "de" continua em
+ * minúscula. Não use textTransform "capitalize", que aumenta cada palavra.
+ */
+export function comPrimeiraMaiuscula(texto: string): string {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+/** "2026-10" ou "2026-10-01" vira "Outubro de 2026". */
+export function mesPorExtenso(mes: string): string {
+  const texto = dayjs.utc(`${mes.slice(0, 7)}-01`).locale("pt-br").format("MMMM [de] YYYY");
+  return comPrimeiraMaiuscula(texto);
+}

@@ -16,16 +16,11 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import dayjs from "dayjs";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { obterAtendimentosPorMes } from "../../api/pacientes";
 import type { AtendimentosDoMes } from "../../api/tipos";
-
-/** "2026-10" vira "outubro de 2026". */
-export function nomeDoMes(mes: string): string {
-  return dayjs.utc(`${mes}-01`).locale("pt-br").format("MMMM [de] YYYY");
-}
+import { mesPorExtenso } from "../../utilitarios/datas";
 
 export function AtendimentosPorMes({ pacienteId, soOsMeus }: { pacienteId: string; soOsMeus: boolean }) {
   const [meses, setMeses] = useState<AtendimentosDoMes[] | null>(null);
@@ -67,7 +62,7 @@ export function AtendimentosPorMes({ pacienteId, soOsMeus }: { pacienteId: strin
             <TableBody>
               {meses.map((mes) => (
                 <TableRow key={mes.mes}>
-                  <TableCell sx={{ textTransform: "capitalize" }}>{nomeDoMes(mes.mes)}</TableCell>
+                  <TableCell>{mesPorExtenso(mes.mes)}</TableCell>
                   <TableCell align="right">{mes.realizados}</TableCell>
                   <TableCell align="right">{mes.faltas}</TableCell>
                   <TableCell align="right">{mes.cancelados}</TableCell>

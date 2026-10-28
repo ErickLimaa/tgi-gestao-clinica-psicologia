@@ -79,7 +79,7 @@ describe("lista do financeiro", () => {
     const api = abrir();
     await screen.findByRole("table", { name: "Cobranças" });
 
-    expect(screen.getByRole("heading", { name: "outubro de 2026" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Outubro de 2026" })).toBeTruthy();
     expect(consultas(api)[0]).toEqual({ de: "2026-10-01T00:00:00-03:00", ate: "2026-11-01T00:00:00-03:00" });
     expect(within(screen.getByRole("group", { name: "Cobrado" })).getByText("R$ 150,20")).toBeTruthy();
     expect(within(screen.getByRole("group", { name: "Recebido" })).getByText("R$ 0,10")).toBeTruthy();
@@ -92,7 +92,7 @@ describe("lista do financeiro", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
     await waitFor(() => expect(consultas(api).at(-1)).toMatchObject({ de: "2026-09-01T00:00:00-03:00", ate: "2026-10-01T00:00:00-03:00" }));
-    expect(screen.getByRole("heading", { name: "setembro de 2026" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Setembro de 2026" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
     fireEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
