@@ -650,6 +650,7 @@ def test_periodos_de_referencia_em_datas_variadas():
         "semana que vem": (date(2026, 10, 12), date(2026, 10, 18)),
         "este mês": (date(2026, 10, 1), date(2026, 10, 31)),
         "mês passado": (date(2026, 9, 1), date(2026, 9, 30)),
+        "próximos 7 dias": (date(2026, 10, 7), date(2026, 10, 13)),
     }
     # Domingo é o último dia da semana dele
     domingo = periodos_de_referencia(date(2026, 10, 11))
@@ -684,6 +685,7 @@ def test_instrucao_leva_os_periodos_calculados_na_data_da_pergunta(cliente, groq
         "- semana que vem: de 2026-10-12 a 2026-10-18",
         "- este mês: de 2026-10-01 a 2026-10-31",
         "- mês passado: de 2026-09-01 a 2026-09-30",
+        "- próximos 7 dias: de 2026-10-07 a 2026-10-13",
     ):
         assert linha in instrucao
     assert REGRA_PERIODOS in instrucao
@@ -1070,7 +1072,7 @@ def test_resumo_atendimentos_conta_por_status_so_do_psicologo(cliente, conexao, 
     resposta = consultar(cliente, groq, c.ana, "resumo_atendimentos", **JANEIRO)
 
     esperado = {
-        "periodo": JANEIRO,
+        "periodo": {**JANEIRO, "padrao": None},
         "por_status": {"agendado": 1, "confirmado": 0, "realizado": 3, "cancelado": 1,
                        "falta": 1},
         "total": 6,
@@ -1099,7 +1101,7 @@ def test_resumo_financeiro_soma_so_cobrancas_ativas_do_psicologo(cliente, conexa
     resposta = consultar(cliente, groq, c.ana, "resumo_financeiro", **JANEIRO)
 
     esperado = {
-        "periodo": JANEIRO,
+        "periodo": {**JANEIRO, "padrao": None},
         "quantidade_cobrancas": 2,
         "total_cobrado": "300.00",
         "total_recebido": "200.00",
@@ -1150,7 +1152,7 @@ def test_horarios_livres_desconta_agendamentos_e_so_do_psicologo(cliente, conexa
     resposta = consultar(cliente, groq, c.ana, "horarios_livres", de=dia, ate=dia)
 
     esperado = {
-        "periodo": {"de": dia, "ate": dia},
+        "periodo": {"de": dia, "ate": dia, "padrao": None},
         "horarios": [
             {"inicio": local(SEGUNDA, "08:00").isoformat(),
              "fim": local(SEGUNDA, "09:00").isoformat()},
@@ -1194,7 +1196,7 @@ def test_faltas_no_periodo_separa_com_e_sem_cobranca(cliente, conexao, groq, c):
     resposta = consultar(cliente, groq, c.ana, "faltas_no_periodo", **JANEIRO)
 
     esperado = {
-        "periodo": JANEIRO,
+        "periodo": {**JANEIRO, "padrao": None},
         "faltas": {"com_cobranca": 1, "sem_cobranca": 2},
         "cancelamentos_pelo_paciente": {"com_cobranca": 1, "sem_cobranca": 1},
     }

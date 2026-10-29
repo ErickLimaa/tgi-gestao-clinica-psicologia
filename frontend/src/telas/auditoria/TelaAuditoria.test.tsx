@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import {
   ADMIN,
+  digitarData,
   escolherOpcao,
   PSICOLOGA,
   renderizarAppComEndereco,
@@ -97,9 +98,9 @@ describe("auditoria", () => {
     await waitFor(() => expect(consultas(api)).toHaveLength(4));
     escolherOpcao("Origem", "Assistente de IA");
     await waitFor(() => expect(consultas(api)).toHaveLength(5));
-    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-10-01" } });
+    digitarData("auditoria-de", "01/10/2026");
     await waitFor(() => expect(consultas(api)).toHaveLength(6));
-    fireEvent.change(screen.getByLabelText("Até"), { target: { value: "2026-10-05" } });
+    digitarData("auditoria-ate", "05/10/2026");
     await waitFor(() => expect(consultas(api)).toHaveLength(7));
 
     expect(consultas(api)[6]).toEqual({

@@ -66,7 +66,7 @@ export const RESUMO_FINANCEIRO = resposta({
   funcao: "resumo_financeiro",
   texto: "Em outubro você recebeu parte do que cobrou.",
   dados: {
-    periodo: { de: "2026-10-01", ate: "2026-10-31" },
+    periodo: { de: "2026-10-01", ate: "2026-10-31", padrao: null },
     quantidade_cobrancas: 3,
     total_cobrado: "1234.56",
     total_recebido: "1000.00",
@@ -78,7 +78,7 @@ export const RESUMO_ATENDIMENTOS = resposta({
   funcao: "resumo_atendimentos",
   texto: "Esta semana teve 5 atendimentos.",
   dados: {
-    periodo: { de: "2026-10-05", ate: "2026-10-11" },
+    periodo: { de: "2026-10-05", ate: "2026-10-11", padrao: null },
     por_status: { agendado: 1, confirmado: 1, realizado: 2, cancelado: 0, falta: 1 },
     total: 5,
   },
@@ -88,7 +88,7 @@ export const HORARIOS_LIVRES = resposta({
   funcao: "horarios_livres",
   texto: "Você tem horários livres na quarta e na quinta.",
   dados: {
-    periodo: { de: "2026-10-07", ate: "2026-10-08" },
+    periodo: { de: "2026-10-07", ate: "2026-10-08", padrao: null },
     horarios: [
       { inicio: "2026-10-07T08:00:00-03:00", fim: "2026-10-07T12:00:00-03:00" },
       { inicio: "2026-10-07T14:00:00-03:00", fim: "2026-10-07T18:00:00-03:00" },
@@ -101,7 +101,7 @@ export const FALTAS = resposta({
   funcao: "faltas_no_periodo",
   texto: "Houve 3 faltas.",
   dados: {
-    periodo: { de: "2026-10-01", ate: "2026-10-06" },
+    periodo: { de: "2026-10-01", ate: "2026-10-06", padrao: null },
     faltas: { com_cobranca: 2, sem_cobranca: 1 },
     cancelamentos_pelo_paciente: { com_cobranca: 0, sem_cobranca: 4 },
   },

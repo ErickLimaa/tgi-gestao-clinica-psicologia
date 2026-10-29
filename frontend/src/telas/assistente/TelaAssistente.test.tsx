@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
-import type { Usuario } from "../../api/tipos";
+import type { PeriodoIa, Usuario } from "../../api/tipos";
 import {
   ADMIN,
   chamadas,
@@ -21,7 +21,7 @@ import {
   RESUMO_FINANCEIRO,
 } from "../../testes/assistente";
 import { CONFIGURACAO, GRADE } from "../../testes/agenda";
-import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL } from "../../testes/pacientes";
+import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL, JULIANA_CAIO } from "../../testes/pacientes";
 import { EXEMPLOS_DE_PERGUNTA } from "./TelaAssistente";
 
 import "./TelaAssistente";
@@ -38,7 +38,7 @@ function abrir(rotas: Rotas = {}, usuario: Usuario = PSICOLOGA) {
       const busca = (url.searchParams.get("busca") ?? "").toLowerCase();
       return respostaJson(
         200,
-        [ADULTO, COM_NOME_SOCIAL].filter((p) =>
+        [ADULTO, COM_NOME_SOCIAL, JULIANA_CAIO].filter((p) =>
           [p.nome_completo, p.nome_social ?? ""].some((nome) => nome.toLowerCase().startsWith(busca)),
         ),
       );
@@ -257,6 +257,37 @@ describe("assistente: respostas", () => {
     expect(within(dados).getByText(/Paciente:/)).toBeTruthy();
     expect(within(dados).getByText("Período: de 05/10/2026 a 11/10/2026")).toBeTruthy();
     expect(within(dados).queryByText(/Alexandre Lima/)).toBeNull();
+  });
+
+  it.each(["Juliana", "Caio"])("a menção com @%s acha a paciente pelo nome civil ou pelo social (0.25.0)", async (termo) => {
+    const api = abrir({ [PERGUNTAS]: respostaJson(200, resposta({ texto: "Pronto, P1." })) });
+    await digitar("Quantas faltas ");
+    await mencionar(termo, "Caio Campos");
+
+    expect(chamadas(api)).toContain(`GET /api/pacientes?busca=${termo}&ativo=true`);
+    expect((await campo()).value).toBe("Quantas faltas @Caio Campos ");
+    enviar();
+
+    await waitFor(() => expect(corpos(api, PERGUNTAS)).toHaveLength(1));
+    expect(corpos(api, PERGUNTAS)[0]).toEqual({ texto: "Quantas faltas @P1", mencoes: { P1: JULIANA_CAIO.id } });
+  });
+
+  it.each([
+    ["faltas", FALTAS, "este mês", "Período: este mês, de 01/10/2026 a 06/10/2026 (a pergunta não informou o período)"],
+    ["horários livres", HORARIOS_LIVRES, "próximos 7 dias", "Período: próximos 7 dias, de 07/10/2026 a 08/10/2026 (a pergunta não informou o período)"],
+  ] as const)("pergunta sem período: o quadro de %s diz qual período foi usado (0.25.0)", async (_, corpo, padrao, esperado) => {
+    abrir({
+      [PERGUNTAS]: respostaJson(200, {
+        ...corpo,
+        texto: "Confira o resultado no quadro abaixo.",
+        dados: { ...(corpo.dados as { periodo: PeriodoIa }), periodo: { ...(corpo.dados as { periodo: PeriodoIa }).periodo, padrao } },
+      }),
+    });
+    await perguntarSemMencao("Pergunta sem período");
+
+    const dados = await screen.findByRole("group", { name: "Dados da resposta" });
+    expect(within(dados).getByText(esperado)).toBeTruthy();
+    expect(screen.getByText("Confira o resultado no quadro abaixo.")).toBeTruthy();
   });
 
   it("cobranças filtradas mostram o nome do paciente", async () => {
@@ -520,7 +551,7 @@ describe("assistente: F8", () => {
       [PERGUNTAS]: respostaJson(200, {
         ...HORARIOS_LIVRES,
         texto: "Você não tem horários livres.",
-        dados: { periodo: { de: "2026-10-07", ate: "2026-10-08" }, horarios: [] },
+        dados: { periodo: { de: "2026-10-07", ate: "2026-10-08", padrao: null }, horarios: [] },
       }),
     });
     await perguntarSemMencao("Quais são meus horários livres?");

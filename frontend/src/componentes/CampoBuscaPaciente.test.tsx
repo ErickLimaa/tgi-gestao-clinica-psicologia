@@ -3,10 +3,13 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 
 import { campo, chamadas, renderizarComRotas, respostaJson, simularApi } from "../testes/auxiliares";
-import { ADULTO, COM_NOME_SOCIAL } from "../testes/pacientes";
+import { ADULTO, buscaPorNome, COM_NOME_SOCIAL, JULIANA_CAIO } from "../testes/pacientes";
 import { CampoBuscaPaciente } from "./CampoBuscaPaciente";
 
-function abrir(resposta = respostaJson(200, [ADULTO, COM_NOME_SOCIAL]), incluirInativos = false) {
+function abrir(
+  resposta: Response | ((url: URL) => Response) = respostaJson(200, [ADULTO, COM_NOME_SOCIAL]),
+  incluirInativos = false,
+) {
   const api = simularApi({ "GET /api/pacientes": resposta });
   const aoMudar = vi.fn();
   renderizarComRotas(
@@ -48,6 +51,27 @@ describe("campo de busca de paciente", () => {
     expect(social.textContent).toBe("Alex LimaAlexandre LimaNascimento: 15/03/1990");
     expect(document.body.textContent).not.toContain("123.456.789-09");
     expect(document.body.textContent?.match(/12345678909/g)).toBeNull();
+  });
+
+  it.each([
+    ["Juliana", false],
+    ["Caio", false],
+    ["Juliana", true],
+    ["Caio", true],
+  ])("a busca por %s acha a paciente pelo nome civil ou pelo social (inativos: %s)", async (busca, incluirInativos) => {
+    const { api, aoMudar } = abrir(buscaPorNome([ADULTO, JULIANA_CAIO]), incluirInativos);
+    digitarBusca(busca);
+
+    const opcao = await screen.findByRole("option", { name: /Caio Campos/ });
+    expect(chamadas(api)).toEqual([
+      `GET /api/pacientes?busca=${busca}${incluirInativos ? "" : "&ativo=true"}`,
+    ]);
+    // Nome social em destaque e o civil embaixo, como antes
+    expect(opcao.textContent).toBe("Caio CamposJuliana Pereira CamposNascimento: 15/03/1990");
+    expect(screen.queryByRole("option", { name: /Maria Souza/ })).toBeNull();
+
+    fireEvent.click(opcao);
+    expect(aoMudar).toHaveBeenCalledWith(expect.objectContaining({ id: JULIANA_CAIO.id }));
   });
 
   it("escolher avisa a tela com o paciente, sem o CPF", async () => {

@@ -11,6 +11,12 @@ Responda sempre em português do Brasil.
 explique a lacuna, proponha uma alternativa e pergunte. Vale especialmente para:
 tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
 
+## Nenhuma chamada real a serviço externo sem autorização
+
+**Nunca faça chamadas reais a serviços externos (Groq, Google, e-mail) sem a
+autorização do Erick antes**, nem mesmo de teste e sem dados de paciente. Quando for
+preciso confirmar um comportamento real, peça ao Erick, e ele faz o teste.
+
 ## O banco é a fonte da verdade
 
 - O modelo está em `backend/sql/001_criacao_banco.sql`: 15 tabelas, 19 chaves
@@ -68,7 +74,9 @@ tabela, coluna, regra de negócio, biblioteca nova e mudança de arquitetura.
   `0.22.0`, e a F8 (ajustes visuais e do assistente, com o nome sem `@` recusado e os
   atendimentos por mês do paciente), a `0.23.0`, com a correção do `paciente` nulo nas
   funções da IA e o log do erro do Groq na `0.23.1` e o resumo dos horários livres em uma
-  frase na `0.23.2`, e a Etapa 12.1 (dados de demonstração), a `0.24.0`.
+  frase na `0.23.2`, e a Etapa 12.1 (dados de demonstração), a `0.24.0`, e as correções
+  da busca pelo nome social, dos campos de hora e de data, do texto final do assistente e
+  do período padrão nas perguntas sem período, a `0.25.0`.
 - **Datas no fuso da clínica:** `hoje()` e `no_fuso_da_clinica()` ficam em
   `app/tempo.py`, compartilhadas pelos módulos.
 
@@ -203,7 +211,11 @@ explicando o problema que resolve e o impacto na complexidade.
   os dígitos iguais. O CPF é opcional e gravado só com dígitos.
 - **Busca de pacientes:** um parâmetro, `busca`, sempre por início do texto. Se,
   sem ponto, traço e espaço, tiver só dígitos, procura no CPF. Senão, procura no
-  nome, com `LIKE` escapado. O índice `ix_paciente_nome_completo` não atende o
+  nome completo **e no nome social** (desde a 0.25.0), com `LIKE` escapado: a paciente
+  "Juliana Pereira Campos", com nome social "Caio Campos", é achada por "Juliana" e por
+  "Caio", e não por "Campos". Vale em todos os lugares que buscam paciente, porque todos
+  usam `GET /api/pacientes`: a tela Pacientes, a menção com @ do assistente e o
+  `CampoBuscaPaciente` (Novo agendamento, filtro do Financeiro e edição da sugestão). O índice `ix_paciente_nome_completo` não atende o
   `LIKE` na collation `en_US.UTF-8`, mas atende a ordenação da listagem. Não o
   remova, e não altere o script do banco por isso.
 - **E-mail do paciente** em minúsculas: a tabela `paciente` não tem `CHECK` para
@@ -710,6 +722,54 @@ A D2 previa token de 60 minutos sem renovação. Revista pelo Erick em 07/10/202
   exemplo, quantos dias têm horários livres) e não repete os horários no texto, porque a
   lista já aparece no quadro de dados. Na tela, um botão só, "Agendar horário", embaixo da
   lista, abre o Novo agendamento no início do primeiro intervalo (DF8-11, revista).
+
+### Correções da 0.25.0 (busca, campos de hora e de data, texto e período do assistente)
+
+- **Busca pelo nome social:** ver "Busca de pacientes", na Etapa 5. A ordem da listagem
+  continua por `lower(nome_completo)`.
+- **Texto final do assistente.** No teste real, "@P1 quantas sessões ela participou?" voltou
+  com dezenas de linhas só com reticências, um "The..." e "Desculpe, parece que houve um
+  erro. Vou tentar novamente.". O lixo veio no `content`: o raciocínio do gpt-oss vem em
+  `message.reasoning`, que o sistema não lê. O `finish_reason` não era lido. Agora:
+  - A segunda chamada envia `max_completion_tokens` = 1024
+    (`LIMITE_TOKENS_SEGUNDA_CHAMADA`); a primeira, nenhum. **No gpt-oss, o raciocínio conta
+    dentro desse limite:** conferido no Groq real, com 40 tokens, 38 foram de raciocínio, o
+    `content` veio vazio e o `finish_reason`, `length`. O `reasoning_effort` (`low`,
+    `medium`, `high`) e o `include_reasoning` existem, mas não são usados; o
+    `reasoning_format` não vale para o gpt-oss.
+  - `app/modulos/ia/resposta.py`, funções puras: `limpar` tira as linhas vazias ou só com
+    pontos e reticências; `motivo_da_troca` devolve `vazia`, `cortada` (`finish_reason =
+    "length"`), `longa` (mais de 600 caracteres depois da limpeza, `LIMITE_CARACTERES`) ou
+    `frase_de_erro`. Com motivo, o texto vira "Confira o resultado no quadro abaixo."
+    (`TEXTO_CONFIRA_O_QUADRO`), também nas sugestões, e a interação fica `respondido`
+    (antes, o texto vazio dava 503 `erro`). Função chamada na segunda chamada continua
+    `erro`. O quadro de dados não muda.
+  - **Frases de erro** (`FRASES_DE_ERRO`), comparadas sem acento e sem diferença de
+    maiúsculas: "houve um erro", "ocorreu um erro", "deu um erro", "parece que houve",
+    "vou tentar novamente", "vou tentar de novo", "tentar novamente" e "tentar de novo".
+    Só frases, **nunca a palavra "erro" sozinha**, para não trocar respostas válidas.
+  - **Log:** uma linha `WARNING` "Resposta do assistente trocada pelo texto fixo:
+    motivo=...", no padrão do "Erro do Groq", só com o motivo, nunca o texto do modelo.
+    Sem coluna nova no banco.
+- **Pergunta sem período.** "@P1 teve quantas faltas?" caía em fora de escopo: com `de` e
+  `ate` obrigatórios, o modelo pedia o período em vez de chamar a função. Agora `de` e `ate`
+  são opcionais e aceitam `null` em `resumo_atendimentos`, `resumo_financeiro`,
+  `faltas_no_periodo` e `horarios_livres`. Ausentes, `null` ou vazios, o backend usa o
+  `PERIODO_PADRAO`: "este mês" nas três primeiras e "próximos 7 dias" (hoje até hoje mais
+  6, novo em `periodos_de_referencia`) em `horarios_livres`, calculados no dia de hoje no
+  fuso da clínica. Só uma das duas datas continua resposta inválida (`erro`). O `periodo`
+  do resultado ganhou `padrao` (o nome do período padrão, ou `null`), que vai ao modelo e à
+  tela; a regra `REGRA_PERIODO_PADRAO` pede ao modelo que diga o período usado, e o quadro
+  mostra "Período: este mês, de ... a ... (a pergunta não informou o período)", sem
+  depender do texto do modelo. `cobrancas_pendentes` não mudou.
+- **Campos de hora e de data do MUI.** Os campos "Hora inicial" e "Hora final" do diálogo
+  de horário (Configurações) usam o `TimeField` do Novo agendamento (`timezone="UTC"`,
+  `ampm={false}`); o estado guarda o valor do campo, e o texto `HH:mm` é montado ao
+  salvar. A hora final igual ou antes da inicial é recusada também na tela, antes de
+  enviar, com a mesma mensagem do backend ("A hora final deve ser depois da hora
+  inicial."), que continua validando. Os filtros "De" e "Até" da Auditoria usam o
+  `DatePicker`; a data incompleta fica só no campo e não consulta. Não sobrou nenhum
+  campo de data ou hora do navegador.
 
 ### Decisões da Etapa 12.1 (dados de demonstração)
 

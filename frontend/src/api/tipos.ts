@@ -430,6 +430,8 @@ export interface PerguntaIa {
 export interface PeriodoIa {
   de: string;
   ate: string;
+  /** Período usado porque a pergunta não informou nenhum (0.25.0); null quando foi informado. */
+  padrao: "este mês" | "próximos 7 dias" | null;
 }
 
 export interface CobrancaPendenteIa {

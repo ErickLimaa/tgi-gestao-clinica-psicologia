@@ -54,3 +54,27 @@ export const COM_NOME_SOCIAL: PacienteDetalhe = {
   nome_social: "Alex Lima",
   cpf: "11122233344",
 };
+
+/** O caso real da 0.25.0: a busca acha pelo nome civil e pelo nome social. */
+export const JULIANA_CAIO: PacienteDetalhe = {
+  ...ADULTO,
+  id: "aaaaaaaa-0000-0000-0000-000000000004",
+  nome_completo: "Juliana Pereira Campos",
+  nome_social: "Caio Campos",
+  cpf: null,
+};
+
+/**
+ * Imita a busca do backend: início do nome completo ou do nome social, sem
+ * diferença de maiúsculas. Para os testes de tela conferirem a exibição; quem
+ * busca de verdade é o backend (test_pacientes.py).
+ */
+export function buscaPorNome(pacientes: PacienteDetalhe[]) {
+  return (url: URL) => {
+    const busca = (url.searchParams.get("busca") ?? "").toLowerCase();
+    const achados = pacientes.filter((p) =>
+      [p.nome_completo, p.nome_social ?? ""].some((nome) => nome !== "" && nome.toLowerCase().startsWith(busca)),
+    );
+    return new Response(JSON.stringify(achados), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+}

@@ -6,6 +6,7 @@ import {
   ADMIN,
   chamadas,
   corpoEnviado,
+  digitarData,
   escolherOpcao,
   PSICOLOGA,
   renderizarAppComEndereco,
@@ -18,6 +19,10 @@ import { AGORA_TESTE } from "../../testes/pacientes";
 import { navegacaoExterna } from "./retornoGoogle";
 
 import "./TelaConfiguracoes";
+
+function campoDeHora(nome: string): HTMLInputElement {
+  return document.querySelector(`input[name="${nome}"]`) as HTMLInputElement;
+}
 
 type Rotas = Parameters<typeof simularApiLogado>[1];
 
@@ -233,8 +238,8 @@ describe("configurações: grade de horários", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Acrescentar horário: Terça-feira" }));
     const dialogo = await screen.findByRole("dialog", { name: "Novo horário" });
-    fireEvent.change(within(dialogo).getByLabelText("Hora inicial"), { target: { value: "08:00" } });
-    fireEvent.change(within(dialogo).getByLabelText("Hora final"), { target: { value: "12:00" } });
+    digitarData("hora_inicio", "08:00");
+    digitarData("hora_fim", "12:00");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
 
     expect(await screen.findByText("Horário acrescentado: Terça-feira, 08:00 às 12:00.")).toBeTruthy();
@@ -253,8 +258,9 @@ describe("configurações: grade de horários", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Editar o horário de Segunda-feira, 08:00 às 12:00" }));
     const dialogo = await screen.findByRole("dialog", { name: "Editar horário" });
-    expect((within(dialogo).getByLabelText("Hora inicial") as HTMLInputElement).value).toBe("08:00");
-    fireEvent.change(within(dialogo).getByLabelText("Hora final"), { target: { value: "11:30" } });
+    expect(campoDeHora("hora_inicio").value).toBe("08:00");
+    expect(campoDeHora("hora_fim").value).toBe("12:00");
+    digitarData("hora_fim", "11:30");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
 
     expect(await screen.findByText("Horário alterado: Segunda-feira, 08:00 às 11:30.")).toBeTruthy();
@@ -294,8 +300,8 @@ describe("configurações: grade de horários", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Acrescentar outro horário: Segunda-feira" }));
     const dialogo = await screen.findByRole("dialog", { name: "Novo horário" });
-    fireEvent.change(within(dialogo).getByLabelText("Hora inicial"), { target: { value: "11:00" } });
-    fireEvent.change(within(dialogo).getByLabelText("Hora final"), { target: { value: "14:00" } });
+    digitarData("hora_inicio", "11:00");
+    digitarData("hora_fim", "14:00");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
 
     expect(
@@ -303,23 +309,68 @@ describe("configurações: grade de horários", () => {
     ).toBeTruthy();
   });
 
-  it("hora inválida (422) mostra o detalhe e destaca o campo", async () => {
+  it("hora inválida (422) do backend mostra o detalhe e a mensagem no campo", async () => {
     abrir(PSICOLOGA, {
       [`POST /api/usuarios/${PSICOLOGA.id}/horarios`]: respostaJson(422, {
-        detalhe: "A hora final deve ser depois da hora inicial.",
-        erros: [{ campo: "hora_fim", mensagem: "A hora final deve ser depois da hora inicial." }],
+        detalhe: "Informe o horário sem fuso, como 08:00.",
+        erros: [{ campo: "hora_fim", mensagem: "Informe o horário sem fuso, como 08:00." }],
       }),
     });
     await esperarGrade();
 
     fireEvent.click(screen.getByRole("button", { name: "Acrescentar horário: Sexta-feira" }));
     const dialogo = await screen.findByRole("dialog", { name: "Novo horário" });
-    fireEvent.change(within(dialogo).getByLabelText("Hora inicial"), { target: { value: "12:00" } });
-    fireEvent.change(within(dialogo).getByLabelText("Hora final"), { target: { value: "10:00" } });
+    digitarData("hora_inicio", "08:00");
+    digitarData("hora_fim", "12:00");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
 
-    expect(await within(dialogo).findAllByText("A hora final deve ser depois da hora inicial.")).toHaveLength(2);
-    expect(within(dialogo).getByLabelText("Hora final").getAttribute("aria-invalid")).toBe("true");
+    expect(await within(dialogo).findAllByText("Informe o horário sem fuso, como 08:00.")).toHaveLength(2);
+  });
+
+  it.each([
+    ["antes", "12:00", "10:00"],
+    ["igual", "10:00", "10:00"],
+  ])("hora final %s da inicial é recusada na tela, sem chamar a API", async (_, inicio, fim) => {
+    const api = abrir(PSICOLOGA);
+    await esperarGrade();
+
+    fireEvent.click(screen.getByRole("button", { name: "Acrescentar horário: Sexta-feira" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Novo horário" });
+    digitarData("hora_inicio", inicio);
+    digitarData("hora_fim", fim);
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+
+    expect(await within(dialogo).findByText("A hora final deve ser depois da hora inicial.")).toBeTruthy();
+    expect(chamadas(api).filter((chamada) => chamada.startsWith("POST"))).toEqual([]);
+
+    // Corrigida a hora final, a mensagem some
+    digitarData("hora_fim", "18:00");
+    await waitFor(() => expect(within(dialogo).queryByText("A hora final deve ser depois da hora inicial.")).toBeNull());
+  });
+
+  it("sem as horas, avisa e não chama a API", async () => {
+    const api = abrir(PSICOLOGA);
+    await esperarGrade();
+
+    fireEvent.click(screen.getByRole("button", { name: "Acrescentar horário: Sexta-feira" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Novo horário" });
+    digitarData("hora_inicio", "08:00");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Salvar" }));
+
+    expect(await within(dialogo).findByText("Informe a hora inicial e a hora final.")).toBeTruthy();
+    expect(chamadas(api).filter((chamada) => chamada.startsWith("POST"))).toEqual([]);
+  });
+
+  it("os campos de hora são o TimeField do MUI, e não o campo do navegador", async () => {
+    abrir(PSICOLOGA);
+    await esperarGrade();
+
+    fireEvent.click(screen.getByRole("button", { name: "Acrescentar horário: Sexta-feira" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Novo horário" });
+
+    expect(dialogo.querySelector('input[type="time"]')).toBeNull();
+    expect(campoDeHora("hora_inicio")).toBeTruthy();
+    expect(campoDeHora("hora_fim")).toBeTruthy();
   });
 });
 

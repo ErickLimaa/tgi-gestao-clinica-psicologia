@@ -25,7 +25,9 @@ import {
   Typography,
 } from "@mui/material";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import dayjs from "dayjs";
+import type { Dayjs } from "dayjs";
 
 import { listarAuditoria } from "../../api/auditoria";
 import type { FiltrosAuditoria } from "../../api/auditoria";
@@ -49,6 +51,11 @@ interface Filtros {
 const SEM_FILTRO: Filtros = { usuarioId: "", acao: "", entidade: "", origem: "", de: "", ate: "" };
 
 const DATA_COMPLETA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Data pura, como "2026-10-01", para o valor do DatePicker. */
+function paraCampo(data: string): Dayjs | null {
+  return data ? dayjs(data) : null;
+}
 
 /** Os filtros da tela no formato da API. O "até" vale o dia inteiro: vai como o dia seguinte. */
 function paraApi(filtros: Filtros, antesDe?: number): FiltrosAuditoria {
@@ -131,6 +138,16 @@ export function TelaAuditoria() {
       return;
     }
     void consultar(novos);
+  }
+
+  // Seletor de data do MUI (0.25.0). A data incompleta, enquanto é digitada, fica
+  // só no campo; vazio limpa o filtro.
+  function mudarData(campo: "de" | "ate", valor: Dayjs | null) {
+    if (valor === null) {
+      mudar(campo, "");
+    } else if (valor.isValid()) {
+      mudar(campo, valor.format("YYYY-MM-DD"));
+    }
   }
 
   function limpar() {
@@ -220,25 +237,19 @@ export function TelaAuditoria() {
             </TextField>
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <TextField
-              id="auditoria-de"
+            <DatePicker
               label="De"
-              type="date"
-              fullWidth
-              value={filtros.de}
-              onChange={(evento) => mudar("de", evento.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
+              value={paraCampo(filtros.de)}
+              onChange={(valor) => mudarData("de", valor)}
+              slotProps={{ textField: { id: "auditoria-de", name: "auditoria-de", fullWidth: true } }}
             />
           </Grid>
           <Grid size={{ xs: 6, md: 3 }}>
-            <TextField
-              id="auditoria-ate"
+            <DatePicker
               label="Até"
-              type="date"
-              fullWidth
-              value={filtros.ate}
-              onChange={(evento) => mudar("ate", evento.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
+              value={paraCampo(filtros.ate)}
+              onChange={(valor) => mudarData("ate", valor)}
+              slotProps={{ textField: { id: "auditoria-ate", name: "auditoria-ate", fullWidth: true } }}
             />
           </Grid>
           <Grid size={{ xs: 12, md: 2 }} sx={{ display: "flex", alignItems: "center" }}>

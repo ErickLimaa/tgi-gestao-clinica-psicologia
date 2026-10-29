@@ -62,6 +62,8 @@ class RespostaModelo:
     chamadas: list[ChamadaDeFuncao] = field(default_factory=list)
     tokens_entrada: int | None = None
     tokens_saida: int | None = None
+    # "stop", "length" (limite de tokens atingido) ou "tool_calls" (0.25.0)
+    finish_reason: str | None = None
 
 
 def obter_cliente_http_ia() -> Iterator[httpx.Client]:
@@ -83,12 +85,18 @@ class ClienteIa:
         return cls(http, url_base=cfg.ia_url_base, chave=cfg.ia_chave_api, modelo=cfg.ia_modelo)
 
     def conversar(
-        self, mensagens: list[dict], funcoes: list[dict], *, pode_chamar_funcao: bool
+        self,
+        mensagens: list[dict],
+        funcoes: list[dict],
+        *,
+        pode_chamar_funcao: bool,
+        limite_tokens: int | None = None,
     ) -> RespostaModelo:
         """Uma chamada ao modelo.
 
         Na primeira, o modelo pode chamar uma função, uma só (sem chamadas em
-        paralelo). Na segunda, depois do resultado, ele só redige a resposta.
+        paralelo). Na segunda, depois do resultado, ele só redige a resposta, com
+        o limite_tokens enviado como max_completion_tokens (0.25.0).
         """
         corpo = {
             "model": self.modelo,
@@ -98,6 +106,8 @@ class ClienteIa:
             "parallel_tool_calls": False,
             "temperature": 0,
         }
+        if limite_tokens is not None:
+            corpo["max_completion_tokens"] = limite_tokens
         try:
             resposta = self._http.post(
                 self._url,
@@ -146,7 +156,8 @@ def _ler_resposta(resposta: httpx.Response) -> RespostaModelo:
     """Confere a forma da resposta. Qualquer coisa fora do esperado é resposta inválida."""
     try:
         corpo = resposta.json()
-        mensagem = corpo["choices"][0]["message"]
+        escolha = corpo["choices"][0]
+        mensagem = escolha["message"]
         texto = mensagem.get("content")
         if texto is not None and not isinstance(texto, str):
             raise ValueError("content inválido")
@@ -164,9 +175,14 @@ def _ler_resposta(resposta: httpx.Response) -> RespostaModelo:
             chamadas=chamadas,
             tokens_entrada=_inteiro(uso.get("prompt_tokens")),
             tokens_saida=_inteiro(uso.get("completion_tokens")),
+            finish_reason=_texto(escolha.get("finish_reason")),
         )
     except (ValueError, KeyError, IndexError, TypeError, AttributeError) as erro:
         raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA) from erro
+
+
+def _texto(valor) -> str | None:
+    return valor if isinstance(valor, str) else None
 
 
 def _inteiro(valor) -> int | None:

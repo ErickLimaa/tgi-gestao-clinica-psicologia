@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -47,12 +48,20 @@ from app.modulos.ia.groq import (
 )
 from app.modulos.ia.nomes import cita_nome_sem_mencao
 from app.modulos.ia.repositorio import RepositorioInteracaoIa
+from app.modulos.ia.resposta import (
+    LIMITE_TOKENS_SEGUNDA_CHAMADA,
+    TEXTO_CONFIRA_O_QUADRO,
+    limpar,
+    motivo_da_troca,
+)
 from app.modulos.ia.schemas import AprovacaoAgendamento, AprovacaoCancelamento, PerguntaCriar
 from app.modulos.pacientes.repositorio import RepositorioPaciente
 from app.seguranca.token import MENSAGEM_PROPOSTA_INVALIDA, criar_proposta, ler_proposta
 from app.tempo import hoje
 
 ENTIDADE = "interacao_ia"
+
+log = logging.getLogger(__name__)
 
 # Sem função, o texto do modelo é descartado e vai esta frase fixa. A segunda
 # parte orienta quem pediu um agendamento sem citar o paciente (teste real, 0.21.2).
@@ -200,10 +209,20 @@ class ServicoAssistente(ServicoBase):
             mensagem_da_chamada(chamada, primeira.texto),
             mensagem_do_resultado(chamada, resultado.para_modelo),
         ]
-        segunda = self.ia.conversar(mensagens, DESCRICAO_DAS_FUNCOES, pode_chamar_funcao=False)
+        segunda = self.ia.conversar(
+            mensagens, DESCRICAO_DAS_FUNCOES, pode_chamar_funcao=False,
+            limite_tokens=LIMITE_TOKENS_SEGUNDA_CHAMADA,
+        )
         tokens.somar(segunda)
-        if segunda.chamadas or not (segunda.texto or "").strip():
+        if segunda.chamadas:
             raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
+        # O texto do modelo não é confiável (0.25.0): limpo e, se não servir,
+        # trocado pelo texto fixo. O log recebe só o motivo, nunca o texto.
+        texto_final = limpar(segunda.texto)
+        motivo = motivo_da_troca(texto_final, segunda.finish_reason)
+        if motivo is not None:
+            log.warning("Resposta do assistente trocada pelo texto fixo: motivo=%s", motivo)
+            texto_final = TEXTO_CONFIRA_O_QUADRO
 
         # 4. Registro e auditoria, numa transação curta (o commit da requisição)
         sugerida = resultado.proposta_token is not None
@@ -235,7 +254,7 @@ class ServicoAssistente(ServicoBase):
             else None
         )
         return _resposta(
-            interacao, segunda.texto.strip(), resultado.para_tela, sugestao,
+            interacao, texto_final, resultado.para_tela, sugestao,
             funcao=chamada.nome, aviso=aviso,
         )
 

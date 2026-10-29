@@ -17,7 +17,7 @@ import {
   simularApi,
 } from "../../testes/auxiliares";
 import { AGORA_AGENDA, agendamento, CONFIGURACAO, GRADE, PSICOLOGO_BRUNO } from "../../testes/agenda";
-import { ADULTO, COM_NOME_SOCIAL } from "../../testes/pacientes";
+import { ADULTO, buscaPorNome, COM_NOME_SOCIAL, JULIANA_CAIO } from "../../testes/pacientes";
 import type { ModoFormulario } from "./DialogoAgendamento";
 import { DialogoAgendamento } from "./DialogoAgendamento";
 
@@ -265,6 +265,20 @@ describe("escolha de data e horário (DF3.1-3)", () => {
 });
 
 describe("formulário de agendamento", () => {
+  it.each(["Juliana", "Caio"])("a busca de paciente por %s acha pelo nome civil ou pelo social (0.25.0)", async (busca) => {
+    const { api } = abrir({ tipo: "criar", psicologoId: PSICOLOGA.id }, SECRETARIA, {
+      "GET /api/pacientes": buscaPorNome([ADULTO, JULIANA_CAIO]),
+    });
+
+    buscarPaciente(busca);
+
+    const opcao = await screen.findByRole("option", { name: /Caio Campos/ });
+    expect(chamadas(api)).toContain(`GET /api/pacientes?busca=${busca}&ativo=true`);
+    expect(opcao.textContent).toContain("Juliana Pereira Campos");
+    fireEvent.click(opcao);
+    expect((campo("Paciente") as HTMLInputElement).value).toBe("Caio Campos");
+  });
+
   it("a busca de paciente pede só ativos, mostra o nascimento e não mostra CPF", async () => {
     const { api } = abrir({ tipo: "criar", psicologoId: PSICOLOGA.id });
 

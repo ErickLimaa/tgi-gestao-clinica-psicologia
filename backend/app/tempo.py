@@ -22,7 +22,9 @@ def periodos_de_referencia(dia: date) -> dict[str, tuple[date, date]]:
 
     Função pura: quem chama passa o hoje() no fuso da clínica. A semana vai de
     segunda a domingo (ISO 8601). Usada pelo assistente de IA, que recebe os
-    períodos já calculados para não variar entre uma pergunta e outra.
+    períodos já calculados para não variar entre uma pergunta e outra. Os
+    próximos 7 dias vão de hoje até hoje mais 6, e são o período padrão de
+    horarios_livres na pergunta sem período (0.25.0).
     """
     segunda = dia - timedelta(days=dia.isoweekday() - 1)
     primeiro_do_mes = dia.replace(day=1)
@@ -35,6 +37,7 @@ def periodos_de_referencia(dia: date) -> dict[str, tuple[date, date]]:
         "semana que vem": (segunda + timedelta(days=7), segunda + timedelta(days=13)),
         "este mês": (primeiro_do_mes, proximo_mes - timedelta(days=1)),
         "mês passado": (ultimo_do_mes_passado.replace(day=1), ultimo_do_mes_passado),
+        "próximos 7 dias": (dia, dia + timedelta(days=6)),
     }
 
 

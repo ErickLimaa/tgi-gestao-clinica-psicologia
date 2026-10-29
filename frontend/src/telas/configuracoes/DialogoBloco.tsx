@@ -2,6 +2,9 @@
 // Sobreposição (409) e hora inválida (422) mostram o detalhe do backend, que é
 // quem confere (D-E4-1). No 409 da edição, a grade é relida: se o bloco mudou
 // em outra janela, o diálogo recarrega com o aviso (DF2-5).
+// As horas usam o TimeField do Novo agendamento (0.25.0), com a hora de relógio
+// em UTC, para os números não mudarem com o fuso do computador. A hora final
+// antes da inicial é recusada aqui também, com a mesma mensagem do backend.
 
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -17,6 +20,9 @@ import {
   Stack,
   TextField,
 } from "@mui/material";
+import { TimeField } from "@mui/x-date-pickers/TimeField";
+import dayjs from "dayjs";
+import type { Dayjs } from "dayjs";
 
 import { ErroApi, MENSAGEM_GENERICA } from "../../api/cliente";
 import { alterarHorario, criarHorario, excluirHorario } from "../../api/configuracao";
@@ -26,6 +32,18 @@ import { DIAS_DA_SEMANA, horaCurta, textoDoBloco } from "./grade";
 
 export const MENSAGEM_BLOCO_ALTERADO = "Este horário foi alterado em outra janela. Os dados foram recarregados.";
 export const MENSAGEM_BLOCO_EXCLUIDO = "Este horário foi excluído em outra janela.";
+/** A mesma mensagem do backend (configuracao/schemas.py). */
+export const MENSAGEM_FIM_ANTES_DO_INICIO = "A hora final deve ser depois da hora inicial.";
+
+/** "08:00:00" ou "08:00" vira o valor do TimeField, em UTC. */
+function paraCampo(hora: string): Dayjs {
+  return dayjs.utc(`2000-01-01T${horaCurta(hora)}:00`);
+}
+
+/** Valor do TimeField de volta para "08:00". Vazio, incompleto ou inválido vira "". */
+function doCampo(valor: Dayjs | null): string {
+  return valor && valor.isValid() ? valor.format("HH:mm") : "";
+}
 
 export type ModoBloco = { tipo: "novo"; dia: number } | { tipo: "editar"; bloco: HorarioAtendimento };
 
@@ -41,10 +59,13 @@ interface Props {
 export function DialogoBloco({ psicologoId, modo, reler, aoConcluir, aoFechar }: Props) {
   const inicial = modo.tipo === "editar" ? modo.bloco : null;
   const [dia, setDia] = useState(modo.tipo === "editar" ? modo.bloco.dia_semana : modo.dia);
-  const [inicio, setInicio] = useState(inicial ? horaCurta(inicial.hora_inicio) : "");
-  const [fim, setFim] = useState(inicial ? horaCurta(inicial.hora_fim) : "");
+  // O valor do próprio campo, e não o texto: a digitação incompleta continua no
+  // campo, como no Novo agendamento, e é conferida ao salvar.
+  const [valorInicio, setValorInicio] = useState<Dayjs | null>(inicial ? paraCampo(inicial.hora_inicio) : null);
+  const [valorFim, setValorFim] = useState<Dayjs | null>(inicial ? paraCampo(inicial.hora_fim) : null);
   const [atualizadoEm, setAtualizadoEm] = useState(inicial?.atualizado_em ?? "");
   const [faltando, setFaltando] = useState(false);
+  const [fimAntes, setFimAntes] = useState(false);
   const [erro, setErro] = useState<ErroApi | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -67,8 +88,8 @@ export function DialogoBloco({ psicologoId, modo, reler, aoConcluir, aoFechar }:
         return false;
       }
       setDia(atual.dia_semana);
-      setInicio(horaCurta(atual.hora_inicio));
-      setFim(horaCurta(atual.hora_fim));
+      setValorInicio(paraCampo(atual.hora_inicio));
+      setValorFim(paraCampo(atual.hora_fim));
       setAtualizadoEm(atual.atualizado_em);
       setAviso(MENSAGEM_BLOCO_ALTERADO);
       return true;
@@ -81,8 +102,13 @@ export function DialogoBloco({ psicologoId, modo, reler, aoConcluir, aoFechar }:
     evento.preventDefault();
     setErro(null);
     setAviso(null);
+    const inicio = doCampo(valorInicio);
+    const fim = doCampo(valorFim);
     setFaltando(!inicio || !fim);
-    if (!inicio || !fim) {
+    // "HH:mm" com dois dígitos: a comparação de texto é a de horário.
+    const antes = Boolean(inicio && fim && fim <= inicio);
+    setFimAntes(antes);
+    if (!inicio || !fim || antes) {
       return;
     }
     setOcupado(true);
@@ -121,6 +147,7 @@ export function DialogoBloco({ psicologoId, modo, reler, aoConcluir, aoFechar }:
   }
 
   const erroDo = (campo: string) => erro?.mensagemDoCampo(campo);
+  const erroDoFim = fimAntes ? MENSAGEM_FIM_ANTES_DO_INICIO : erroDo("hora_fim");
 
   return (
     <>
@@ -147,29 +174,42 @@ export function DialogoBloco({ psicologoId, modo, reler, aoConcluir, aoFechar }:
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField
-                id="hora_inicio"
+              <TimeField
                 label="Hora inicial"
-                type="time"
-                fullWidth
-                value={inicio}
-                onChange={(evento) => setInicio(evento.target.value)}
-                error={Boolean(erroDo("hora_inicio")) || (faltando && !inicio)}
-                helperText={erroDo("hora_inicio")}
+                value={valorInicio}
+                onChange={setValorInicio}
+                timezone="UTC"
+                ampm={false}
                 disabled={excluidoPorOutro}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 300 } }}
+                slotProps={{
+                  textField: {
+                    id: "hora_inicio",
+                    name: "hora_inicio",
+                    fullWidth: true,
+                    error: Boolean(erroDo("hora_inicio")) || (faltando && !doCampo(valorInicio)),
+                    helperText: erroDo("hora_inicio"),
+                  },
+                }}
               />
-              <TextField
-                id="hora_fim"
+              <TimeField
                 label="Hora final"
-                type="time"
-                fullWidth
-                value={fim}
-                onChange={(evento) => setFim(evento.target.value)}
-                error={Boolean(erroDo("hora_fim")) || (faltando && !fim)}
-                helperText={erroDo("hora_fim")}
+                value={valorFim}
+                onChange={(valor) => {
+                  setValorFim(valor);
+                  setFimAntes(false);
+                }}
+                timezone="UTC"
+                ampm={false}
                 disabled={excluidoPorOutro}
-                slotProps={{ inputLabel: { shrink: true }, htmlInput: { step: 300 } }}
+                slotProps={{
+                  textField: {
+                    id: "hora_fim",
+                    name: "hora_fim",
+                    fullWidth: true,
+                    error: Boolean(erroDoFim) || (faltando && !doCampo(valorFim)),
+                    helperText: erroDoFim,
+                  },
+                }}
               />
             </Stack>
           </DialogContent>

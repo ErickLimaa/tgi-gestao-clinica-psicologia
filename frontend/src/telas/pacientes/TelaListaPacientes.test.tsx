@@ -10,7 +10,7 @@ import {
   SECRETARIA,
   simularApiLogado,
 } from "../../testes/auxiliares";
-import { ADULTO, AGORA_TESTE, COM_NOME_SOCIAL, MENOR } from "../../testes/pacientes";
+import { ADULTO, AGORA_TESTE, buscaPorNome, COM_NOME_SOCIAL, JULIANA_CAIO, MENOR } from "../../testes/pacientes";
 
 // As telas são carregadas sob demanda (DF3-5). Importá-las aqui faz o Vitest
 // prepará-las antes dos testes, e o import() da rota fica imediato.
@@ -64,6 +64,21 @@ describe("lista de pacientes", () => {
     expect(social.compareDocumentPosition(completo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(social.className).toContain("MuiTypography-body2");
     expect(completo.className).toContain("MuiTypography-caption");
+  });
+
+  it.each(["Juliana", "Caio"])("a busca por %s acha a paciente pelo nome civil ou pelo social (0.25.0)", async (busca) => {
+    const api = abrirLista({ "GET /api/pacientes": buscaPorNome([ADULTO, JULIANA_CAIO]) });
+    await screen.findByRole("table", { name: "Pacientes" });
+
+    digitar("Buscar por nome ou CPF", busca);
+    await waitFor(() => expect(listagens(api)).toContain(`GET /api/pacientes?busca=${busca}&ativo=true`));
+
+    const tabela = screen.getByRole("table", { name: "Pacientes" });
+    await waitFor(() => expect(within(tabela).queryByText("Maria Souza")).toBeNull());
+    const social = within(tabela).getByText("Caio Campos");
+    const civil = within(tabela).getByText("Juliana Pereira Campos");
+    expect(social.className).toContain("MuiTypography-body2");
+    expect(civil.className).toContain("MuiTypography-caption");
   });
 
   it("consulta a API depois da pausa de digitação, e não a cada tecla", async () => {

@@ -830,3 +830,31 @@ def test_busca_por_inicio_do_nome_ou_do_cpf(cliente, conexao, token, varios_paci
     resposta = cliente.get("/api/pacientes", params={"busca": busca}, headers=token)
 
     assert _nomes(resposta) == esperado
+
+
+@pytest.mark.parametrize("busca", ["Juliana", "juliana pereira", "Caio", "caio campos"])
+def test_busca_acha_pelo_nome_civil_e_pelo_nome_social(cliente, conexao, token, busca):
+    """0.25.0: a busca vale para o nome completo e para o nome social, sempre pelo
+    início do texto, também só entre os ativos (a agenda e o assistente)."""
+    gravar_paciente(conexao, "Juliana Pereira Campos", nome_social="Caio Campos")
+    gravar_paciente(conexao, "Carla Dias")
+
+    for filtro in ({"busca": busca}, {"busca": busca, "ativo": True}):
+        resposta = cliente.get("/api/pacientes", params=filtro, headers=token)
+
+        assert _nomes(resposta) == ["Juliana Pereira Campos"]
+        assert resposta.json()[0]["nome_social"] == "Caio Campos"
+
+
+@pytest.mark.parametrize("busca", ["Campos", "Pereira", "aio"])
+def test_busca_pelo_nome_social_continua_pelo_inicio_do_texto(cliente, conexao, token, busca):
+    gravar_paciente(conexao, "Juliana Pereira Campos", nome_social="Caio Campos")
+
+    assert _nomes(cliente.get("/api/pacientes", params={"busca": busca}, headers=token)) == []
+
+
+def test_busca_pelo_nome_social_escapa_o_like(cliente, conexao, token):
+    gravar_paciente(conexao, "Juliana Pereira Campos", nome_social="Caio Campos")
+
+    assert _nomes(cliente.get("/api/pacientes", params={"busca": "%"}, headers=token)) == []
+    assert _nomes(cliente.get("/api/pacientes", params={"busca": "C_io"}, headers=token)) == []

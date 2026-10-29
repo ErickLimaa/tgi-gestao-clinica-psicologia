@@ -37,7 +37,9 @@ SQL_PACIENTE_POR_ID_PARA_ATUALIZAR = f"SELECT {COLUNAS_PACIENTE} FROM paciente W
 
 SQL_PACIENTE_POR_ID_COMPARTILHADO = f"SELECT {COLUNAS_PACIENTE} FROM paciente WHERE id = %s FOR SHARE"
 
-# Busca por início do texto, no nome ou no CPF.
+# Busca por início do texto, no nome completo, no nome social ou no CPF. O nome
+# social entrou na 0.25.0: a paciente "Juliana Pereira Campos", com nome social
+# "Caio Campos", é achada por "Juliana" e por "Caio".
 #
 # O índice ix_paciente_nome_completo, em lower(nome_completo), NÃO atende o
 # LIKE com prefixo: o banco usa a collation en_US.UTF-8, e um índice comum só
@@ -47,6 +49,7 @@ SQL_PACIENTE_POR_ID_COMPARTILHADO = f"SELECT {COLUNAS_PACIENTE} FROM paciente WH
 #
 # O índice continua útil e NÃO deve ser removido: ele atende a ordenação por
 # lower(nome_completo), que é exatamente a desta listagem.
+
 # Só os nomes, de todos os pacientes, ativos e inativos: para o assistente recusar
 # a pergunta com nome digitado sem @ (F8, DF8-9). Nada mais sai daqui.
 SQL_LISTAR_NOMES = "SELECT nome_completo, nome_social FROM paciente"
@@ -55,7 +58,9 @@ SQL_LISTAR_PACIENTES = f"""
     SELECT {COLUNAS_PACIENTE}
       FROM paciente
      WHERE (%s::boolean IS NULL OR ativo = %s)
-       AND (%s::text IS NULL OR lower(nome_completo) LIKE lower(%s) || '%%')
+       AND (%s::text IS NULL
+            OR lower(nome_completo) LIKE lower(%s) || '%%'
+            OR lower(nome_social) LIKE lower(%s) || '%%')
        AND (%s::text IS NULL OR cpf LIKE %s || '%%')
      ORDER BY lower(nome_completo), id
 """
@@ -117,9 +122,10 @@ class RepositorioPaciente(RepositorioBase):
     def listar(
         self, *, ativo: bool | None = None, nome: str | None = None, cpf: str | None = None
     ) -> list[Linha]:
-        """nome e cpf são inícios de texto. O nome é escapado aqui."""
+        """nome e cpf são inícios de texto. O nome vale para o nome completo e para o
+        social, e é escapado aqui."""
         nome = escapar_like(nome) if nome is not None else None
-        return self._buscar_varios(SQL_LISTAR_PACIENTES, (ativo, ativo, nome, nome, cpf, cpf))
+        return self._buscar_varios(SQL_LISTAR_PACIENTES, (ativo, ativo, nome, nome, nome, cpf, cpf))
 
     def inserir(self, dados: dict) -> Linha:
         return self._executar_retornando(

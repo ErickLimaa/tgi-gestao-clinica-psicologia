@@ -122,6 +122,23 @@ REGRA_PERIODOS = (
     "ou mês passado, use exatamente as datas da lista de períodos."
 )
 
+# Pergunta sem período caía em fora de escopo: com de e ate obrigatórios, o modelo
+# pedia o período em vez de chamar a função (0.25.0). Agora o backend usa o padrão.
+REGRA_PERIODO_PADRAO = (
+    "Quando a pergunta não informar o período, chame a função mesmo assim, sem de e ate: "
+    "o sistema usa este mês, ou os próximos 7 dias em horarios_livres. Na resposta, diga "
+    "qual período foi usado."
+)
+
+# Período usado quando o modelo não envia de e ate. cobrancas_pendentes não tem
+# período e fica de fora.
+PERIODO_PADRAO = {
+    "resumo_atendimentos": "este mês",
+    "resumo_financeiro": "este mês",
+    "faltas_no_periodo": "este mês",
+    "horarios_livres": "próximos 7 dias",
+}
+
 # Textos fixos, definidos pelo backend: o texto do modelo não é usado, e a
 # segunda chamada ao Groq não acontece (0.22.0).
 TEXTO_PACIENTE_NAO_IDENTIFICADO = (
@@ -156,6 +173,7 @@ def instrucao_de_sistema(hoje: date, fuso_horario: str) -> str:
         f"{_lista_de_periodos(hoje)}\n"
         "Regras:\n"
         f"- {REGRA_PERIODOS}\n"
+        f"- {REGRA_PERIODO_PADRAO}\n"
         f"- {REGRA_PACIENTE_NO_PARAMETRO}\n"
         f"- {REGRA_SUGESTAO_SEMPRE}\n"
         f"- {REGRA_ATENDIMENTOS_REALIZADOS}\n"
@@ -180,9 +198,19 @@ def instrucao_de_sistema(hoje: date, fuso_horario: str) -> str:
 # Descrição das funções, no formato da API compatível com OpenAI
 # --------------------------------------------------------------------------
 
+# Opcionais, e com null aceito pelo mesmo motivo do paciente: sem período na
+# pergunta, o backend usa o PERIODO_PADRAO (0.25.0).
 _PERIODO = {
-    "de": {"type": "string", "description": "Data inicial, incluída, no formato AAAA-MM-DD."},
-    "ate": {"type": "string", "description": "Data final, incluída, no formato AAAA-MM-DD."},
+    "de": {
+        "type": ["string", "null"],
+        "description": "Data inicial, incluída, no formato AAAA-MM-DD. Omita se a pergunta "
+        "não informar o período.",
+    },
+    "ate": {
+        "type": ["string", "null"],
+        "description": "Data final, incluída, no formato AAAA-MM-DD. Omita se a pergunta "
+        "não informar o período.",
+    },
 }
 # Aceita null: o modelo manda "paciente": null quando não há paciente citado, e o
 # Groq recusava a chamada inteira (400, tool_use_failed) com o tipo só string (0.23.1).
@@ -216,6 +244,7 @@ def _funcao(nome: str, descricao: str, propriedades: dict, opcionais: tuple[str,
 
 
 _COM_PACIENTE = ("paciente",)
+_SEM_PERIODO = ("de", "ate")
 
 DESCRICAO_DAS_FUNCOES = [
     _funcao(
@@ -224,14 +253,14 @@ DESCRICAO_DAS_FUNCOES = [
         "confirmado, realizado, cancelado e falta). Use para atendimentos realizados e para "
         "cancelamentos em geral. Com o paciente, só os daquele paciente.",
         {**_PERIODO, "paciente": _PACIENTE},
-        _COM_PACIENTE,
+        _COM_PACIENTE + _SEM_PERIODO,
     ),
     _funcao(
         "resumo_financeiro",
         "Total cobrado, recebido e em aberto das cobranças ativas do psicólogo, pela data "
         "do atendimento. Com o paciente, só as daquele paciente.",
         {**_PERIODO, "paciente": _PACIENTE},
-        _COM_PACIENTE,
+        _COM_PACIENTE + _SEM_PERIODO,
     ),
     _funcao(
         "cobrancas_pendentes",
@@ -245,6 +274,7 @@ DESCRICAO_DAS_FUNCOES = [
         "Intervalos livres na grade de atendimento do psicólogo, no período, a partir de "
         f"agora. Período máximo de {DIAS_MAXIMOS_HORARIOS_LIVRES} dias.",
         _PERIODO,
+        _SEM_PERIODO,
     ),
     _funcao(
         "faltas_no_periodo",
@@ -252,7 +282,7 @@ DESCRICAO_DAS_FUNCOES = [
         "sem cobrança. Não conta os cancelamentos pelo profissional. Só informa: não decide "
         "cobrança. Com o paciente, só os daquele paciente.",
         {**_PERIODO, "paciente": _PACIENTE},
-        _COM_PACIENTE,
+        _COM_PACIENTE + _SEM_PERIODO,
     ),
     _funcao(
         "sugerir_agendamento",
@@ -379,7 +409,7 @@ def _id(paciente: dict | None) -> str | None:
 
 def _resumo_atendimentos(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
     paciente = _filtro(argumentos, ctx)
-    de, ate, periodo = _periodo(argumentos, ctx)
+    de, ate, periodo = _periodo(argumentos, ctx, "resumo_atendimentos")
     contagem = {status: 0 for status in STATUS}
     for linha in ctx.agendamentos.contar_por_status(ctx.psicologo_id, de, ate, _id(paciente)):
         contagem[linha["status"]] = linha["total"]
@@ -389,7 +419,7 @@ def _resumo_atendimentos(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
 
 def _resumo_financeiro(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
     paciente = _filtro(argumentos, ctx)
-    de, ate, periodo = _periodo(argumentos, ctx)
+    de, ate, periodo = _periodo(argumentos, ctx, "resumo_financeiro")
     totais = ctx.cobrancas.totais_do_psicologo(ctx.psicologo_id, de, ate, _id(paciente))
     dados = {
         "periodo": periodo,
@@ -429,8 +459,7 @@ def _cobrancas_pendentes(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
 
 
 def _horarios_livres(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
-    de_data, ate_data = _datas(argumentos)
-    periodo = {"de": de_data.isoformat(), "ate": ate_data.isoformat()}
+    de_data, ate_data, periodo = _datas(argumentos, ctx, "horarios_livres")
     if (ate_data - de_data).days + 1 > DIAS_MAXIMOS_HORARIOS_LIVRES:
         dados = {
             "periodo": periodo,
@@ -458,7 +487,7 @@ def _horarios_livres(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
 
 def _faltas_no_periodo(argumentos: dict, ctx: Contexto) -> ResultadoFuncao:
     paciente = _filtro(argumentos, ctx)
-    de, ate, periodo = _periodo(argumentos, ctx)
+    de, ate, periodo = _periodo(argumentos, ctx, "faltas_no_periodo")
     faltas = {"com_cobranca": 0, "sem_cobranca": 0}
     cancelamentos = {"com_cobranca": 0, "sem_cobranca": 0}
     for linha in ctx.agendamentos.contar_faltas_e_cancelamentos_pelo_paciente(
@@ -577,15 +606,31 @@ def _paciente_da_mencao(argumentos: dict, ctx: Contexto) -> dict | None:
     return ctx.pacientes.buscar_por_id(paciente_id)
 
 
-def _datas(argumentos: dict) -> tuple[date, date]:
-    try:
-        de = date.fromisoformat(argumentos["de"])
-        ate = date.fromisoformat(argumentos["ate"])
-    except (KeyError, TypeError, ValueError) as erro:
-        raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA) from erro
+def _ausente(valor) -> bool:
+    """Ausente, null ou texto vazio (inclusive só com espaços)."""
+    return valor is None or (isinstance(valor, str) and not valor.strip())
+
+
+def _datas(argumentos: dict, ctx: Contexto, funcao: str) -> tuple[date, date, dict]:
+    """As datas do período e o período para o resultado.
+
+    Sem de e ate, vale o PERIODO_PADRAO da função, calculado no dia de hoje no
+    fuso da clínica, e o nome dele vai em "padrao" (0.25.0). Só uma das duas
+    datas informada continua resposta inválida.
+    """
+    padrao = None
+    if _ausente(argumentos.get("de")) and _ausente(argumentos.get("ate")):
+        padrao = PERIODO_PADRAO[funcao]
+        de, ate = periodos_de_referencia(ctx.agora.astimezone(ctx.fuso).date())[padrao]
+    else:
+        try:
+            de = date.fromisoformat(argumentos["de"])
+            ate = date.fromisoformat(argumentos["ate"])
+        except (KeyError, TypeError, ValueError) as erro:
+            raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA) from erro
     if ate < de:
         raise FalhaIa(MENSAGEM_RESPOSTA_INVALIDA)
-    return de, ate
+    return de, ate, {"de": de.isoformat(), "ate": ate.isoformat(), "padrao": padrao}
 
 
 def _limites(de: date, ate: date, ctx: Contexto) -> tuple[datetime, datetime]:
@@ -596,10 +641,10 @@ def _limites(de: date, ate: date, ctx: Contexto) -> tuple[datetime, datetime]:
     )
 
 
-def _periodo(argumentos: dict, ctx: Contexto) -> tuple[datetime, datetime, dict]:
-    de, ate = _datas(argumentos)
+def _periodo(argumentos: dict, ctx: Contexto, funcao: str) -> tuple[datetime, datetime, dict]:
+    de, ate, periodo = _datas(argumentos, ctx, funcao)
     inicio, fim = _limites(de, ate, ctx)
-    return inicio, fim, {"de": de.isoformat(), "ate": ate.isoformat()}
+    return inicio, fim, periodo
 
 
 def _data_hora(texto, ctx: Contexto) -> datetime:

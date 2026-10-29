@@ -56,10 +56,13 @@ function PacienteDoResultado({ paciente }: { paciente?: PacienteFiltradoIa }) {
 }
 
 function Periodo({ periodo, paciente }: { periodo: PeriodoIa; paciente?: PacienteFiltradoIa }) {
-  const texto =
+  const datas =
     periodo.de === periodo.ate
       ? formatarData(periodo.de)
       : `de ${formatarData(periodo.de)} a ${formatarData(periodo.ate)}`;
+  // Sem período na pergunta, o backend usa o padrão, e o quadro diz qual foi
+  // (0.25.0), sem depender do texto do modelo.
+  const texto = periodo.padrao ? `${periodo.padrao}, ${datas} (a pergunta não informou o período)` : datas;
   return (
     <Box sx={{ mb: 1 }}>
       <PacienteDoResultado paciente={paciente} />
