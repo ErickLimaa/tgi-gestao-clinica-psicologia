@@ -4,8 +4,6 @@ Sistema web de gestão para consultórios de psicologia, com agenda, prontuário
 
 Desenvolvido como Trabalho de Graduação Interdisciplinar (TGI) do curso de Ciência da Computação da Universidade Cruzeiro do Sul, em 2026.
 
-![Tela inicial do MindCare](docs/img/tela_inicial.png)
-
 ## Sobre o projeto
 
 Muitos psicólogos trabalham como autônomos, sem equipe administrativa, e controlam agenda, prontuários e cobranças em anotações e planilhas. O MindCare junta tudo isso num sistema só, com as decisões de projeto orientadas pela LGPD (Lei nº 13.709/2018) e pela Resolução CFP nº 001/2009, que trata do registro documental do psicólogo.
